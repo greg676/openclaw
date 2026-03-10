@@ -1,0 +1,284 @@
+{
+  "name": "cursor_execute",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "ExecuteWorkflowTrigger_Entry",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [220, 320]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const task = items[0].json;\nif (!task.taskId || !task.traceId || !task.intent) {\n  throw new Error('taskId, traceId, intent are required');\n}\nconst timeoutSec = Number(task.timeoutSec || 120);\nreturn [{\n  json: {\n    ...task,\n    timeoutSec,\n    execMode: task.execMode || 'local',\n    startedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "Code_NormalizeTask",
+      "name": "Code Normalize Task",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.execMode}}",
+              "operation": "equal",
+              "value2": "remote"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "IF_RemoteMode",
+      "name": "IF Remote Mode",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, 320]
+    },
+    {
+      "parameters": {
+        "command": "={{`node ${$env.CURSOR_EXEC_WRAPPER_PATH || '/Users/zgy/Documents/workspace-web3/openclaw/scripts/n8n/cursor-exec-wrapper.mjs'} --task-id \"${$json.taskId}\" --trace-id \"${$json.traceId}\" --idempotency-key \"${$json.idempotencyKey}\" --intent ${JSON.stringify($json.intent)} --repo ${JSON.stringify($json.repo || '')} --branch ${JSON.stringify($json.branch || '')} --sender-id ${JSON.stringify($json.senderId || '')} --chat-id ${JSON.stringify($json.chatId || '')} --source ${JSON.stringify($json.source || 'whatsapp')} --timeout-sec \"${$json.timeoutSec}\"`}}",
+        "options": {}
+      },
+      "id": "ExecuteCommand_LocalCursor",
+      "name": "Execute Command Local Cursor",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [900, 430]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.REMOTE_CURSOR_WORKER_URL}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{`Bearer ${$env.REMOTE_CURSOR_WORKER_TOKEN || ''}`}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json}}",
+        "options": {
+          "timeout": "={{$json.timeoutSec * 1000}}"
+        }
+      },
+      "id": "HttpRequest_RemoteWorker",
+      "name": "HTTP Request Remote Worker",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 210]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const payload = $input.first().json;\nconst stdout = payload.stdout || payload.data || payload.body || '';\nlet parsed = null;\nif (typeof stdout === 'string' && stdout.trim()) {\n  const lines = stdout.trim().split('\\n').reverse();\n  for (const line of lines) {\n    try {\n      parsed = JSON.parse(line);\n      break;\n    } catch {\n      // keep scanning\n    }\n  }\n}\nif (!parsed && typeof payload === 'object' && payload.ok !== undefined) {\n  parsed = payload;\n}\nif (!parsed) {\n  parsed = {\n    ok: false,\n    summary: 'Executor did not return valid JSON output.',\n    artifactUrl: null,\n    exitCode: payload.exitCode ?? 1,\n    error: 'invalid_executor_output'\n  };\n}\nreturn [{\n  json: {\n    taskId: parsed.taskId || payload.taskId || 'unknown-task',\n    traceId: parsed.traceId || payload.traceId || 'unknown-trace',\n    idempotencyKey: parsed.idempotencyKey || payload.idempotencyKey || 'unknown-idempotency',\n    status: parsed.ok ? 'succeeded' : 'failed',\n    summary: parsed.summary || (parsed.ok ? 'Task finished.' : 'Task failed.'),\n    artifactUrl: parsed.artifactUrl || null,\n    exitCode: Number(parsed.exitCode ?? (parsed.ok ? 0 : 1)),\n    error: parsed.error || null,\n    source: parsed.source || payload.source || 'whatsapp',\n    senderId: parsed.senderId || payload.senderId || '',\n    chatId: parsed.chatId || payload.chatId || '',\n    intent: parsed.intent || payload.intent || '',\n    finishedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "Code_NormalizeResult",
+      "name": "Code Normalize Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1150, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.status}}",
+              "operation": "equal",
+              "value2": "succeeded"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "IF_Succeeded",
+      "name": "IF Succeeded",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1360, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPENCLAW_RESULT_CALLBACK_URL || 'http://127.0.0.1:18789/hooks/agent'}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{`Bearer ${$env.OPENCLAW_RESULT_CALLBACK_TOKEN || ''}`}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { message: `[n8n-cursor][${$json.status}] traceId=${$json.traceId}\\n任务: ${$json.intent}\\n摘要: ${$json.summary}${$json.error ? `\\n错误: ${$json.error}` : ''}`, name: 'n8n-cursor', wakeMode: 'now', deliver: true, channel: 'whatsapp', to: $json.senderId, sessionKey: `hook:n8n:${$json.taskId}` } }}",
+        "options": {}
+      },
+      "id": "HttpRequest_CallbackSuccess",
+      "name": "HTTP Request Callback Success",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1570, 210]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPENCLAW_RESULT_CALLBACK_URL || 'http://127.0.0.1:18789/hooks/agent'}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{`Bearer ${$env.OPENCLAW_RESULT_CALLBACK_TOKEN || ''}`}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { message: `[n8n-cursor][${$json.status}] traceId=${$json.traceId}\\n任务: ${$json.intent}\\n摘要: ${$json.summary}${$json.error ? `\\n错误: ${$json.error}` : ''}`, name: 'n8n-cursor', wakeMode: 'now', deliver: true, channel: 'whatsapp', to: $json.senderId, sessionKey: `hook:n8n:${$json.taskId}` } }}",
+        "options": {}
+      },
+      "id": "HttpRequest_CallbackFailure",
+      "name": "HTTP Request Callback Failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1570, 430]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Code Normalize Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Normalize Task": {
+      "main": [
+        [
+          {
+            "node": "IF Remote Mode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Remote Mode": {
+      "main": [
+        [
+          {
+            "node": "Execute Command Local Cursor",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request Remote Worker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Command Local Cursor": {
+      "main": [
+        [
+          {
+            "node": "Code Normalize Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request Remote Worker": {
+      "main": [
+        [
+          {
+            "node": "Code Normalize Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Normalize Result": {
+      "main": [
+        [
+          {
+            "node": "IF Succeeded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Succeeded": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request Callback Success",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request Callback Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": ""
+  },
+  "versionId": "replace-after-import",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "id": "replace-after-import",
+  "tags": [
+    {
+      "name": "openclaw"
+    },
+    {
+      "name": "cursor-cli"
+    },
+    {
+      "name": "executor"
+    }
+  ]
+}

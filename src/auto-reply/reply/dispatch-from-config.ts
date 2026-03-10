@@ -40,6 +40,7 @@ import { resolveRunTypingPolicy } from "./typing-policy.js";
 const AUDIO_PLACEHOLDER_RE = /^<media:audio>(\s*\([^)]*\))?$/i;
 const AUDIO_HEADER_RE = /^\[Audio\b/i;
 const normalizeMediaType = (value: string): string => value.split(";")[0]?.trim().toLowerCase();
+const HOOK_ROUTED_COMMAND_RE = /(?:^|\s)\/(?:flow|git-sync|code|file)\b/i;
 
 const isInboundAudioContext = (ctx: FinalizedMsgContext): boolean => {
   const rawTypes = [
@@ -206,6 +207,19 @@ export async function dispatchReplyFromConfig(params: {
       ),
       "dispatch-from-config: message_received internal hook failed",
     );
+  }
+
+  // Hard isolation for command-routed flows:
+  // WhatsApp hook-routed commands (/flow, /git-sync, /code, /file)
+  // must be handled only by hook -> n8n direct replies.
+  // Prevent auto-reply/agent from generating a second parallel response.
+  if (channel === "whatsapp") {
+    const normalizedInbound = hookContext.content.trim().replaceAll("／", "/");
+    if (HOOK_ROUTED_COMMAND_RE.test(normalizedInbound)) {
+      logVerbose("Skipping auto-reply: hook-routed command handled by flow-task-router");
+      recordProcessed("skipped", { reason: "hook-routed-command" });
+      return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
+    }
   }
 
   // Check if we should route replies to originating channel instead of dispatcher.

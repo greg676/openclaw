@@ -1,0 +1,223 @@
+{
+  "name": "wa_ingress",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "openclaw/wa-ingress",
+        "authentication": "none",
+        "responseMode": "onReceived",
+        "options": {
+          "responseData": "{\"accepted\":true,\"message\":\"Task received\"}",
+          "responseCode": {
+            "values": {
+              "responseCode": 202
+            }
+          }
+        }
+      },
+      "id": "Webhook_Ingress",
+      "name": "Webhook Ingress",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [260, 280]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const body = items[0].json.body ? items[0].json.body : items[0].json;\nconst messageId = String(body.messageId || '').trim();\nconst senderId = String(body.senderId || '').trim();\nconst text = String(body.text || '').trim();\nif (!messageId || !senderId || !text) {\n  throw new Error('messageId, senderId, text are required');\n}\nconst normalizedText = text.replace(/\\s+/g, ' ').slice(0, 256);\nconst idempotencyKey = `${messageId}:${senderId}:${normalizedText}`;\nconst now = Date.now();\nconst traceId = `tr-${now}-${Math.random().toString(36).slice(2, 10)}`;\nconst taskId = `task-${now}-${Math.random().toString(36).slice(2, 10)}`;\nreturn [{\n  json: {\n    ...body,\n    source: body.source || 'whatsapp',\n    execMode: body.execMode || 'local',\n    traceId,\n    idempotencyKey,\n    taskId,\n    acceptedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "Code_BuildContext",
+      "name": "Code Build Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 280]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const item = items[0].json;\nconst text = String(item.text || '').trim();\nconst shouldExecute = /^\\/(code|file)\\b/i.test(text);\nreturn [{\n  json: {\n    ...item,\n    commandText: text,\n    shouldExecute\n  }\n}];"
+      },
+      "id": "Code_CommandGate",
+      "name": "Code Command Gate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 280]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const item = items[0].json;\nif (!item.shouldExecute) {\n  return [];\n}\nreturn [{ json: item }];"
+      },
+      "id": "Code_FilterCommand",
+      "name": "Code Filter Command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [980, 280]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const item = items[0].json;\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.idempotencyStore) {\n  staticData.idempotencyStore = {};\n}\nconst now = Date.now();\nconst ttlMs = 24 * 60 * 60 * 1000;\nfor (const [key, value] of Object.entries(staticData.idempotencyStore)) {\n  if (typeof value !== 'number' || now - value > ttlMs) {\n    delete staticData.idempotencyStore[key];\n  }\n}\nconst key = item.idempotencyKey;\nconst exists = Boolean(staticData.idempotencyStore[key]);\nif (!exists) {\n  staticData.idempotencyStore[key] = now;\n}\nreturn [{ json: { ...item, inserted: !exists } }];"
+      },
+      "id": "Postgres_UpsertIngress",
+      "name": "Postgres Upsert Ingress",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1220, 280]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const row = items[0].json;\nconst inserted = row.inserted === true || row.inserted === 'true' || row.inserted === 1;\nreturn [{ json: { ...row, duplicate: !inserted } }];"
+      },
+      "id": "Code_DuplicateFlag",
+      "name": "Code Duplicate Flag",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1460, 280]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const item = items[0].json;\nif (item.duplicate) {\n  return [];\n}\nreturn [{ json: item }];"
+      },
+      "id": "Code_FilterDuplicate",
+      "name": "Code Filter Duplicate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1680, 280]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "replace-with-cursor-execute-workflow-id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "taskId": "={{$json.taskId}}",
+            "traceId": "={{$json.traceId}}",
+            "idempotencyKey": "={{$json.idempotencyKey}}",
+            "intent": "={{$json.text}}",
+            "senderId": "={{$json.senderId}}",
+            "chatId": "={{$json.chatId}}",
+            "repo": "={{$json.repo}}",
+            "branch": "={{$json.branch}}",
+            "execMode": "={{$json.execMode}}",
+            "source": "={{$json.source}}"
+          }
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "id": "ExecuteWorkflow_Cursor",
+      "name": "Execute Workflow Cursor",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [1900, 280]
+    }
+  ],
+  "connections": {
+    "Webhook Ingress": {
+      "main": [
+        [
+          {
+            "node": "Code Build Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Build Context": {
+      "main": [
+        [
+          {
+            "node": "Code Command Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Command Gate": {
+      "main": [
+        [
+          {
+            "node": "Code Filter Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Filter Command": {
+      "main": [
+        [
+          {
+            "node": "Postgres Upsert Ingress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres Upsert Ingress": {
+      "main": [
+        [
+          {
+            "node": "Code Duplicate Flag",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Duplicate Flag": {
+      "main": [
+        [
+          {
+            "node": "Code Filter Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Filter Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Execute Workflow Cursor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "replace-after-import",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "id": "replace-after-import",
+  "tags": [
+    {
+      "name": "openclaw"
+    },
+    {
+      "name": "whatsapp"
+    },
+    {
+      "name": "cursor-cli"
+    }
+  ]
+}
