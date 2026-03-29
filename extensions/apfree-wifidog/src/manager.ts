@@ -38,12 +38,71 @@ type DeviceSession = {
   snapshot: DeviceSnapshot;
 };
 
+const AUTH_MODE_CLOUD = 0;
+const AUTH_MODE_BYPASS = 1;
+const AUTH_MODE_LOCAL = 2;
+
 function asObject(value: unknown): JsonRecord | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonRecord) : null;
 }
 
 function asString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function asInteger(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isInteger(value)) {
+    return value;
+  }
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
+    return Number.parseInt(value, 10);
+  }
+  return undefined;
+}
+
+function parseAuthModeValue(value: unknown): number | undefined {
+  const numeric = asInteger(value);
+  if (numeric === AUTH_MODE_CLOUD || numeric === AUTH_MODE_BYPASS || numeric === AUTH_MODE_LOCAL) {
+    return numeric;
+  }
+
+  const normalized = asString(value)?.toLowerCase();
+  if (!normalized) {
+    return undefined;
+  }
+  if (normalized === "cloud") {
+    return AUTH_MODE_CLOUD;
+  }
+  if (normalized === "bypass") {
+    return AUTH_MODE_BYPASS;
+  }
+  if (normalized === "local") {
+    return AUTH_MODE_LOCAL;
+  }
+  return undefined;
+}
+
+function resolveDeviceAuthMode(message: JsonRecord): number | undefined {
+  const topLevel = parseAuthModeValue(message.mode);
+  if (topLevel !== undefined) {
+    return topLevel;
+  }
+
+  const gateway = Array.isArray(message.gateway) ? message.gateway : [];
+  for (const entry of gateway) {
+    const mode = parseAuthModeValue(asObject(entry)?.auth_mode);
+    if (mode !== undefined) {
+      return mode;
+    }
+  }
+
+  return undefined;
+}
+
+function shouldForwardConnectOrHeartbeatToAwas(message: JsonRecord): boolean {
+  const mode = resolveDeviceAuthMode(message);
+  // Backward compatibility: legacy payloads without mode/auth_mode keep old behavior.
+  return mode === undefined || mode === AUTH_MODE_CLOUD;
 }
 
 function getMessageData(message: JsonRecord): JsonRecord | null {
@@ -659,14 +718,21 @@ export class ApFreeWifidogBridge {
       });
       this.socketToDeviceId.set(socket, deviceId);
 
-      // Create AWAS proxy for this device and forward the message
-      this.awasProxy.ensureProxy(deviceId);
-      this.logger.debug?.(
-        `apfree-wifidog: forwarding message to AWAS for device=${deviceId} payload=${JSON.stringify(
-          redactPayloadForDebug(message),
-        )}`,
-      );
-      this.awasProxy.forwardToAwas(deviceId, message);
+      // Only cloud mode should connect/forward to AWAS.
+      if (shouldForwardConnectOrHeartbeatToAwas(message)) {
+        this.awasProxy.ensureProxy(deviceId);
+        this.logger.debug?.(
+          `apfree-wifidog: forwarding message to AWAS for device=${deviceId} payload=${JSON.stringify(
+            redactPayloadForDebug(message),
+          )}`,
+        );
+        this.awasProxy.forwardToAwas(deviceId, message);
+      } else {
+        this.logger.debug?.(
+          `apfree-wifidog: skipping AWAS forward for device=${deviceId} op=${op} due to non-cloud mode=${String(resolveDeviceAuthMode(message))}`,
+        );
+        this.clearAwasStateForDevice(deviceId);
+      }
       return;
     }
 

@@ -145,6 +145,54 @@ describe("ApFreeWifidogBridge", () => {
     await once(ws, "close");
   });
 
+  it("does not create AWAS proxy or forward connect in non-cloud mode", async () => {
+    const bridge = new ApFreeWifidogBridge({
+      config: resolveApFreeWifidogConfig({
+        enabled: true,
+        bind: "127.0.0.1",
+        port: 19224,
+        path: "/ws/wifidogx",
+        requestTimeoutMs: 5000,
+        awasEnabled: true,
+      }),
+      logger: createLogger(),
+    });
+    bridges.push(bridge);
+    await bridge.start();
+
+    const ensureProxy = vi.fn();
+    const forwardToAwas = vi.fn();
+    (
+      bridge as unknown as {
+        awasProxy: { ensureProxy: typeof ensureProxy; forwardToAwas: typeof forwardToAwas };
+      }
+    ).awasProxy.ensureProxy = ensureProxy;
+    (
+      bridge as unknown as {
+        awasProxy: { ensureProxy: typeof ensureProxy; forwardToAwas: typeof forwardToAwas };
+      }
+    ).awasProxy.forwardToAwas = forwardToAwas;
+
+    const ws = new WebSocket("ws://127.0.0.1:19224/ws/wifidogx");
+    await once(ws, "open");
+    ws.send(
+      JSON.stringify({
+        op: "connect",
+        device_id: "dev-non-cloud",
+        mode: 1,
+        gateway: [],
+      }),
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(ensureProxy).not.toHaveBeenCalled();
+    expect(forwardToAwas).not.toHaveBeenCalled();
+
+    ws.close();
+    await once(ws, "close");
+  });
+
   it("accepts new websocket upgrades after bridge restart", async () => {
     const bridge = new ApFreeWifidogBridge({
       config: resolveApFreeWifidogConfig({
