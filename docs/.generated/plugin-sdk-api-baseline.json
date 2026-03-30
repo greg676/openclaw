@@ -478,7 +478,7 @@
           "exportName": "ReplyPayload",
           "kind": "type",
           "source": {
-            "line": 76,
+            "line": 79,
             "path": "src/auto-reply/types.ts"
           }
         },
@@ -1015,7 +1015,7 @@
           "exportName": "BlockStreamingCoalesceSchema",
           "kind": "const",
           "source": {
-            "line": 340,
+            "line": 343,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1033,7 +1033,7 @@
           "exportName": "DmConfigSchema",
           "kind": "const",
           "source": {
-            "line": 294,
+            "line": 297,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1042,7 +1042,7 @@
           "exportName": "DmPolicySchema",
           "kind": "const",
           "source": {
-            "line": 338,
+            "line": 341,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1060,7 +1060,7 @@
           "exportName": "GroupPolicySchema",
           "kind": "const",
           "source": {
-            "line": 336,
+            "line": 339,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1078,7 +1078,7 @@
           "exportName": "MarkdownConfigSchema",
           "kind": "const",
           "source": {
-            "line": 372,
+            "line": 375,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1096,7 +1096,7 @@
           "exportName": "ReplyRuntimeConfigSchemaShape",
           "kind": "const",
           "source": {
-            "line": 348,
+            "line": 351,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1105,7 +1105,7 @@
           "exportName": "requireOpenAllowFrom",
           "kind": "const",
           "source": {
-            "line": 487,
+            "line": 490,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1500,7 +1500,7 @@
           "exportName": "enqueueSystemEvent",
           "kind": "function",
           "source": {
-            "line": 91,
+            "line": 93,
             "path": "src/infra/system-events.ts"
           }
         },
@@ -1644,7 +1644,7 @@
           "exportName": "resetSystemEventsForTest",
           "kind": "function",
           "source": {
-            "line": 157,
+            "line": 160,
             "path": "src/infra/system-events.ts"
           }
         },
@@ -5478,7 +5478,7 @@
           "exportName": "peekSystemEvents",
           "kind": "function",
           "source": {
-            "line": 139,
+            "line": 142,
             "path": "src/infra/system-events.ts"
           }
         },
@@ -5532,7 +5532,7 @@
           "exportName": "resetSystemEventsForTest",
           "kind": "function",
           "source": {
-            "line": 157,
+            "line": 160,
             "path": "src/infra/system-events.ts"
           }
         },
