@@ -17,6 +17,10 @@ function supportsScriptPositionalCommandForTests(): boolean {
   return process.platform === "darwin" || process.platform === "freebsd";
 }
 
+function supportsDarwinNativeDispatchWrappersForTests(): boolean {
+  return process.platform === "darwin";
+}
+
 function expectTransparentDispatchWrapperCase(params: {
   argv: string[];
   wrapper: string;
@@ -61,6 +65,12 @@ describe("normalizeExecutableToken", () => {
 
 describe("wrapper classification", () => {
   test.each([
+    { token: "caffeinate", dispatch: supportsDarwinNativeDispatchWrappersForTests(), shell: false },
+    {
+      token: "sandbox-exec",
+      dispatch: supportsDarwinNativeDispatchWrappersForTests(),
+      shell: false,
+    },
     { token: "sudo", dispatch: true, shell: false },
     { token: "script", dispatch: true, shell: false },
     { token: "time", dispatch: true, shell: false },
@@ -131,6 +141,18 @@ describe("unwrapEnvInvocation", () => {
 describe("unwrapKnownDispatchWrapperInvocation", () => {
   test.each([
     {
+      argv: ["caffeinate", "bash", "-lc", "echo hi"],
+      expected: supportsDarwinNativeDispatchWrappersForTests()
+        ? { kind: "unwrapped", wrapper: "caffeinate", argv: ["bash", "-lc", "echo hi"] }
+        : { kind: "not-wrapper" },
+    },
+    {
+      argv: ["caffeinate", "-disu", "-t", "60", "bash", "-lc", "echo hi"],
+      expected: supportsDarwinNativeDispatchWrappersForTests()
+        ? { kind: "unwrapped", wrapper: "caffeinate", argv: ["bash", "-lc", "echo hi"] }
+        : { kind: "not-wrapper" },
+    },
+    {
       argv: ["env", "--", "bash", "-lc", "echo hi"],
       expected: { kind: "unwrapped", wrapper: "env", argv: ["bash", "-lc", "echo hi"] },
     },
@@ -141,6 +163,21 @@ describe("unwrapKnownDispatchWrapperInvocation", () => {
     {
       argv: ["nohup", "--", "bash", "-lc", "echo hi"],
       expected: { kind: "unwrapped", wrapper: "nohup", argv: ["bash", "-lc", "echo hi"] },
+    },
+    {
+      argv: [
+        "sandbox-exec",
+        "-D",
+        "HOME=/tmp/openclaw",
+        "-p",
+        "(deny default)",
+        "bash",
+        "-lc",
+        "echo hi",
+      ],
+      expected: supportsDarwinNativeDispatchWrappersForTests()
+        ? { kind: "unwrapped", wrapper: "sandbox-exec", argv: ["bash", "-lc", "echo hi"] }
+        : { kind: "not-wrapper" },
     },
     {
       argv: ["script", "-q", "/dev/null", "bash", "-lc", "echo hi"],
@@ -165,8 +202,44 @@ describe("unwrapKnownDispatchWrapperInvocation", () => {
       expected: { kind: "unwrapped", wrapper: "timeout", argv: ["bash", "-lc", "echo hi"] },
     },
     {
+      argv: ["caffeinate", "-t"],
+      expected: supportsDarwinNativeDispatchWrappersForTests()
+        ? { kind: "blocked", wrapper: "caffeinate" }
+        : { kind: "not-wrapper" },
+    },
+    {
+      argv: ["caffeinate", "-D", "bash", "-lc", "echo hi"],
+      expected: supportsDarwinNativeDispatchWrappersForTests()
+        ? { kind: "blocked", wrapper: "caffeinate" }
+        : { kind: "not-wrapper" },
+    },
+    {
       argv: ["script", "-q", "/dev/null"],
       expected: { kind: "blocked", wrapper: "script" },
+    },
+    {
+      argv: ["sandbox-exec", "bash", "-lc", "echo hi"],
+      expected: supportsDarwinNativeDispatchWrappersForTests()
+        ? { kind: "blocked", wrapper: "sandbox-exec" }
+        : { kind: "not-wrapper" },
+    },
+    {
+      argv: ["sandbox-exec", "-DHOME=/tmp/openclaw", "bash", "-lc", "echo hi"],
+      expected: supportsDarwinNativeDispatchWrappersForTests()
+        ? { kind: "blocked", wrapper: "sandbox-exec" }
+        : { kind: "not-wrapper" },
+    },
+    {
+      argv: ["sandbox-exec", "-p"],
+      expected: supportsDarwinNativeDispatchWrappersForTests()
+        ? { kind: "blocked", wrapper: "sandbox-exec" }
+        : { kind: "not-wrapper" },
+    },
+    {
+      argv: ["sandbox-exec", "-x", "bash", "-lc", "echo hi"],
+      expected: supportsDarwinNativeDispatchWrappersForTests()
+        ? { kind: "blocked", wrapper: "sandbox-exec" }
+        : { kind: "not-wrapper" },
     },
     {
       argv: ["sudo", "bash", "-lc", "echo hi"],
@@ -202,6 +275,16 @@ describe("resolveDispatchWrapperTrustPlan", () => {
 
   test.each([
     {
+      argv: ["caffeinate", "bash", "-lc", "echo hi"],
+      wrapper: "caffeinate",
+      effectiveArgv: ["bash", "-lc", "echo hi"],
+    },
+    {
+      argv: ["caffeinate", "-disu", "-w", "123", "bash", "-lc", "echo hi"],
+      wrapper: "caffeinate",
+      effectiveArgv: ["bash", "-lc", "echo hi"],
+    },
+    {
       argv: ["nice", "-n", "5", "bash", "-lc", "echo hi"],
       wrapper: "nice",
       effectiveArgv: ["bash", "-lc", "echo hi"],
@@ -209,6 +292,19 @@ describe("resolveDispatchWrapperTrustPlan", () => {
     {
       argv: ["nohup", "--", "bash", "-lc", "echo hi"],
       wrapper: "nohup",
+      effectiveArgv: ["bash", "-lc", "echo hi"],
+    },
+    {
+      argv: [
+        "sandbox-exec",
+        "-DHOME=/tmp/openclaw",
+        "-p",
+        "(deny default)",
+        "bash",
+        "-lc",
+        "echo hi",
+      ],
+      wrapper: "sandbox-exec",
       effectiveArgv: ["bash", "-lc", "echo hi"],
     },
     {
@@ -227,6 +323,19 @@ describe("resolveDispatchWrapperTrustPlan", () => {
       effectiveArgv: ["bash", "-lc", "echo hi"],
     },
   ])("keeps transparent wrapper handling in sync for %s", ({ argv, wrapper, effectiveArgv }) => {
+    if (
+      (wrapper === "caffeinate" || wrapper === "sandbox-exec") &&
+      !supportsDarwinNativeDispatchWrappersForTests()
+    ) {
+      expect(isDispatchWrapperExecutable(wrapper)).toBe(false);
+      expect(unwrapKnownDispatchWrapperInvocation(argv)).toEqual({ kind: "not-wrapper" });
+      expect(resolveDispatchWrapperTrustPlan(argv)).toEqual({
+        argv,
+        wrappers: [],
+        policyBlocked: false,
+      });
+      return;
+    }
     expectTransparentDispatchWrapperCase({ argv, wrapper, effectiveArgv });
   });
 

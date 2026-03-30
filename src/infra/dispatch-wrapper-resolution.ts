@@ -25,7 +25,10 @@ const ENV_INLINE_VALUE_PREFIXES = [
   "--block-signal=",
 ] as const;
 const ENV_FLAG_OPTIONS = new Set(["-i", "--ignore-environment", "-0", "--null"]);
+const CAFFEINATE_FLAG_OPTIONS = new Set(["d", "i", "m", "s", "u"]);
+const CAFFEINATE_OPTIONS_WITH_VALUE = new Set(["t", "w"]);
 const NICE_OPTIONS_WITH_VALUE = new Set(["-n", "--adjustment", "--priority"]);
+const SANDBOX_EXEC_OPTIONS_WITH_VALUE = ["-D", "-f", "-n", "-p"] as const;
 const STDBUF_OPTIONS_WITH_VALUE = new Set(["-i", "--input", "-o", "--output", "-e", "--error"]);
 const TIME_FLAG_OPTIONS = new Set([
   "-a",
@@ -224,6 +227,34 @@ function unwrapNiceInvocation(argv: string[]): string[] | null {
   });
 }
 
+function unwrapCaffeinateInvocation(argv: string[]): string[] | null {
+  return scanWrapperInvocation(argv, {
+    separators: new Set(["--"]),
+    onToken: (token, lower) => {
+      if (!token.startsWith("-") || token === "-") {
+        return "stop";
+      }
+      if (token.startsWith("--")) {
+        return "invalid";
+      }
+      for (let idx = 1; idx < token.length; idx += 1) {
+        const flag = token[idx];
+        if (!flag) {
+          break;
+        }
+        if (CAFFEINATE_FLAG_OPTIONS.has(flag)) {
+          continue;
+        }
+        if (CAFFEINATE_OPTIONS_WITH_VALUE.has(flag)) {
+          return idx === lower.length - 1 ? "consume-next" : "continue";
+        }
+        return "invalid";
+      }
+      return "continue";
+    },
+  });
+}
+
 function unwrapNohupInvocation(argv: string[]): string[] | null {
   return scanWrapperInvocation(argv, {
     separators: new Set(["--"]),
@@ -234,6 +265,37 @@ function unwrapNohupInvocation(argv: string[]): string[] | null {
       return lower === "--help" || lower === "--version" ? "continue" : "invalid";
     },
   });
+}
+
+function unwrapSandboxExecInvocation(argv: string[]): string[] | null {
+  let sawProfileSource = false;
+  const unwrapped = scanWrapperInvocation(argv, {
+    separators: new Set(["--"]),
+    onToken: (token, lower) => {
+      if (!token.startsWith("-") || token === "-") {
+        return "stop";
+      }
+      if (lower.startsWith("--")) {
+        return "invalid";
+      }
+      for (const flag of SANDBOX_EXEC_OPTIONS_WITH_VALUE) {
+        if (token === flag) {
+          if (flag !== "-D") {
+            sawProfileSource = true;
+          }
+          return "consume-next";
+        }
+        if (token.startsWith(flag)) {
+          if (flag !== "-D") {
+            sawProfileSource = true;
+          }
+          return "continue";
+        }
+      }
+      return "invalid";
+    },
+  });
+  return sawProfileSource ? unwrapped : null;
 }
 
 function unwrapStdbufInvocation(argv: string[]): string[] | null {
@@ -324,9 +386,16 @@ type DispatchWrapperSpec = {
   name: string;
   unwrap?: (argv: string[]) => string[] | null;
   transparentUsage?: boolean | ((argv: string[]) => boolean);
+  supportedPlatforms?: readonly NodeJS.Platform[];
 };
 
 const DISPATCH_WRAPPER_SPECS: readonly DispatchWrapperSpec[] = [
+  {
+    name: "caffeinate",
+    unwrap: unwrapCaffeinateInvocation,
+    transparentUsage: true,
+    supportedPlatforms: ["darwin"],
+  },
   { name: "chrt" },
   { name: "doas" },
   {
@@ -337,6 +406,12 @@ const DISPATCH_WRAPPER_SPECS: readonly DispatchWrapperSpec[] = [
   { name: "ionice" },
   { name: "nice", unwrap: unwrapNiceInvocation, transparentUsage: true },
   { name: "nohup", unwrap: unwrapNohupInvocation, transparentUsage: true },
+  {
+    name: "sandbox-exec",
+    unwrap: unwrapSandboxExecInvocation,
+    transparentUsage: true,
+    supportedPlatforms: ["darwin"],
+  },
   { name: "script", unwrap: unwrapScriptInvocation, transparentUsage: true },
   { name: "setsid" },
   { name: "stdbuf", unwrap: unwrapStdbufInvocation, transparentUsage: true },
@@ -379,8 +454,16 @@ function unwrapDispatchWrapper(
     : blockDispatchWrapper(wrapper);
 }
 
+function isDispatchWrapperSupported(
+  spec: DispatchWrapperSpec | undefined,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return !spec?.supportedPlatforms || spec.supportedPlatforms.includes(platform);
+}
+
 export function isDispatchWrapperExecutable(token: string): boolean {
-  return DISPATCH_WRAPPER_SPEC_BY_NAME.has(normalizeExecutableToken(token));
+  const spec = DISPATCH_WRAPPER_SPEC_BY_NAME.get(normalizeExecutableToken(token));
+  return spec !== undefined && isDispatchWrapperSupported(spec);
 }
 
 export function unwrapKnownDispatchWrapperInvocation(argv: string[]): DispatchWrapperUnwrapResult {
@@ -390,7 +473,7 @@ export function unwrapKnownDispatchWrapperInvocation(argv: string[]): DispatchWr
   }
   const wrapper = normalizeExecutableToken(token0);
   const spec = DISPATCH_WRAPPER_SPEC_BY_NAME.get(wrapper);
-  if (!spec) {
+  if (!spec || !isDispatchWrapperSupported(spec)) {
     return { kind: "not-wrapper" };
   }
   return spec.unwrap
