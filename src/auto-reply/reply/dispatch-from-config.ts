@@ -48,6 +48,9 @@ import type { ReplyDispatcher, ReplyDispatchKind } from "./reply-dispatcher.js";
 import { resolveReplyRoutingDecision } from "./routing-policy.js";
 import { resolveRunTypingPolicy } from "./typing-policy.js";
 
+/** WhatsApp messages routed to n8n/hooks for /flow, /git-sync, /code, /file must not also run auto-reply. */
+const HOOK_ROUTED_COMMAND_RE = /(?:^|\s)\/(?:flow|git-sync|code|file)\b/i;
+
 let routeReplyRuntimePromise: Promise<typeof import("./route-reply.runtime.js")> | null = null;
 let getReplyFromConfigRuntimePromise: Promise<
   typeof import("./get-reply-from-config.runtime.js")
@@ -437,6 +440,15 @@ export async function dispatchReplyFromConfig(params: {
       ),
       "dispatch-from-config: message_received internal hook failed",
     );
+  }
+
+  if (channel === "whatsapp") {
+    const normalizedInbound = hookContext.content.trim().replaceAll("／", "/");
+    if (HOOK_ROUTED_COMMAND_RE.test(normalizedInbound)) {
+      logVerbose("Skipping auto-reply: hook-routed command handled by flow-task-router");
+      recordProcessed("skipped", { reason: "hook-routed-command" });
+      return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
+    }
   }
 
   markProcessing();

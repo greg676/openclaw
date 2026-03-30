@@ -1,0 +1,16 @@
+{
+  "name": "@openclaw/rag-engine",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@qdrant/js-client-rest": "^1.12.0",
+    "@sinclair/typebox": "0.34.48",
+    "jieba-wasm": "^2.2.0"
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "topic-engine",
+  "name": "Topic Engine",
+  "description": "Automated discussion topic scheduling for multi-agent teams",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

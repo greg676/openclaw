@@ -215,3 +215,7 @@ curl -X POST http://127.0.0.1:18789/hooks/gmail \
 - Hook payloads are treated as untrusted and wrapped with safety boundaries by default.
   If you must disable this for a specific hook, set `allowUnsafeExternalContent: true`
   in that hook's mapping (dangerous).
+
+## n8n supervisor and canonical store
+
+For Postgres-backed digest and handoff orchestration with importable n8n workflows, see [/automation/n8n-supervisor-canonical-store](/automation/n8n-supervisor-canonical-store).

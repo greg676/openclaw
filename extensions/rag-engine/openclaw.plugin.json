@@ -1,0 +1,10 @@
+{
+  "id": "rag-engine",
+  "name": "RAG Engine",
+  "description": "Retrieval-Augmented Generation engine with Qdrant vector store",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

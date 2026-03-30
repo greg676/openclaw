@@ -11,6 +11,8 @@ Docs: https://docs.openclaw.ai
 
 ### Changes
 
+- Docs/automation: add Postgres canonical store DDL, importable n8n workflows (ingress, digest sweep, human/agent handoff), hook smoke script, and supervisor guide for mesh orchestration.
+
 - LINE/outbound media: add LINE image, video, and audio outbound sends on the LINE-specific delivery path, including explicit preview/tracking handling for videos while keeping generic media sends on the existing image-only route. (#45826) Thanks @masatohoshino.
 - WhatsApp/reactions: agents can now react with emoji on incoming WhatsApp messages, enabling more natural conversational interactions like acknowledging a photo with ❤️ instead of typing a reply. Thanks @mcaxtr.
 - MCP: add remote HTTP/SSE server support for `mcp.servers` URL configs, including auth headers and safer config redaction for MCP credentials. (#50396) Thanks @dhananjai1729.

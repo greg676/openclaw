@@ -1124,6 +1124,10 @@
                   "automation/troubleshooting",
                   "automation/webhook",
                   "automation/gmail-pubsub",
+                  "automation/n8n-cursor-cli",
+                  "automation/n8n-cursor-executor-protocol",
+                  "automation/n8n-cursor-go-live-checklist",
+                  "automation/n8n-supervisor-canonical-store",
                   "automation/poll",
                   "automation/auth-monitoring"
                 ]
@@ -1366,11 +1370,7 @@
                   },
                   {
                     "group": "Node features",
-                    "pages": [
-                      "nodes/talk",
-                      "nodes/voicewake",
-                      "nodes/location-command"
-                    ]
+                    "pages": ["nodes/talk", "nodes/voicewake", "nodes/location-command"]
                   }
                 ]
               },

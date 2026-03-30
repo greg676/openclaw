@@ -1,0 +1,352 @@
+{
+  "name": "openclaw_canonical_human_handoff",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "replace-after-import",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "id": "replace-after-import",
+  "tags": [
+    {
+      "name": "openclaw"
+    },
+    {
+      "name": "canonical-store"
+    },
+    {
+      "name": "handoff"
+    }
+  ],
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "Cron_Handoff",
+      "name": "ScheduleEveryMinute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM digests d\nWHERE d.status = 'ready'\n  AND d.next_role IS NOT NULL\n  AND d.next_role NOT IN ('none')\n  AND NOT EXISTS (\n    SELECT 1 FROM handoffs h\n    WHERE h.digest_id = d.digest_id AND h.target_kind = 'human'\n  )\nORDER BY d.created_at ASC\nLIMIT 20;"
+      },
+      "id": "PG_LoadDigest",
+      "name": "LoadReadyDigest",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [460, 300],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const d = items[0].json;\nconst role = String(d.next_role || \"human\").toLowerCase();\nfunction env(name) { return process.env[name] || \"\"; }\nconst key = \"HANDOFF_TG_CHAT_ID_\" + role.toUpperCase().replace(/[^A-Z0-9]/g, \"_\");\nconst targetChatId = env(key) || env(\"HANDOFF_TG_CHAT_ID_DEFAULT\") || \"\";\nconst targetTopicId = env(\"HANDOFF_TG_TOPIC_ID_\" + role.toUpperCase()) || \"0\";\nconst targetAccountId = env(\"HANDOFF_SENDER_ACCOUNT_LABEL\") || \"default\";\nconst targetChannel = \"telegram\";\nif (!targetChatId) {\n  return [{ json: { ...d, skip: true, skipReason: \"missing HANDOFF_TG_CHAT_ID_* env\" } }];\n}\nconst targetId = [targetChannel, targetAccountId, targetChatId, targetTopicId].join(\":\");\nconst idempotencyKey = [d.chain_id, \"human\", targetId].join(\":\");\nfunction esc(s) { return String(s).replace(/'/g, \"''\"); }\nreturn [{ json: {\n  ...d, skip: false,\n  targetKind: \"human\", targetChannel, targetAccountId, targetChatId, targetTopicId, targetId,\n  idempotencyKey, idempotencyKeyEsc: esc(idempotencyKey), targetIdEsc: esc(targetId),\n} }];"
+      },
+      "id": "Code_Resolve",
+      "name": "ResolveHumanTarget",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const d = items[0].json;\nif (d.skip) return [{ json: d }];\nconst decisions = Array.isArray(d.decisions_json) ? d.decisions_json : [];\nconst openQ = Array.isArray(d.open_questions_json) ? d.open_questions_json : [];\nconst refs = Array.isArray(d.refs_json) ? d.refs_json : [];\nlet lines = [];\nlines.push(`[handoff] ${d.next_role} · ${d.chain_id}`);\nlines.push(\"\");\nlines.push(\"Summary:\");\nlines.push(d.summary || \"\");\nif (decisions.length) {\n  lines.push(\"\");\n  lines.push(\"Decisions:\");\n  for (const x of decisions) lines.push(`- ${x}`);\n}\nif (openQ.length) {\n  lines.push(\"\");\n  lines.push(\"Open questions:\");\n  for (const x of openQ) lines.push(`- ${x}`);\n}\nif (refs.length) {\n  lines.push(\"\");\n  lines.push(\"Refs:\");\n  for (const r of refs.slice(0, 3)) {\n    const sk = r.sourceKey || r.source_key || \"\";\n    lines.push(`- ${sk}`);\n  }\n}\nconst messageText = lines.join(\"\\n\").slice(0, 3900);\nreturn [{ json: { ...d, messageText } }];"
+      },
+      "id": "Code_Render",
+      "name": "RenderHumanMessage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.skip }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "If_NotSkip",
+      "name": "IfNotSkipped",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO handoffs (\n  handoff_id, chain_id, digest_id, target_kind, target_id, payload_json, idempotency_key, status\n) VALUES (\n  gen_random_uuid(),\n  '{{ $json.chain_id }}',\n  '{{ $json.digest_id }}'::uuid,\n  'human',\n  '{{ $json.targetIdEsc }}',\n  '{}'::jsonb,\n  '{{ $json.idempotencyKeyEsc }}',\n  'pending'\n)\nON CONFLICT (idempotency_key) DO NOTHING\nRETURNING handoff_id, idempotency_key;",
+        "options": {
+          "alwaysOutputData": true
+        }
+      },
+      "id": "PG_CreateHandoff",
+      "name": "CreatePendingHandoff",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1340, 200],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const created = items[0].json;\nconst render = $items(\"RenderHumanMessage\", 0, 0).json;\nif (!created.handoff_id) return [];\nreturn [{ json: { ...render, handoffId: created.handoff_id } }];"
+      },
+      "id": "Code_PrepareSend",
+      "name": "PrepareTelegramSend",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.targetChatId, text: $json.messageText, disable_web_page_preview: true }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "HTTP_TG",
+      "name": "SendHumanMessage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1780, 200]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const tg = items[0].json;\nconst meta = $items('RenderHumanMessage', 0, 0).json;\nfunction esc(s) { return String(s).replace(/'/g, \"''\"); }\nconst ok = tg.ok === true;\nconst providerMessageId = tg.result?.message_id != null ? String(tg.result.message_id) : '';\nconst deliveryError = ok ? '' : JSON.stringify(tg).slice(0, 500);\nreturn [{\n  json: {\n    idempotencyKey: meta.idempotencyKey,\n    idempotencyKeyEsc: meta.idempotencyKeyEsc,\n    deliveryOk: ok,\n    providerMessageId,\n    deliveryError,\n    deliveryErrorEsc: esc(deliveryError),\n  },\n}];"
+      },
+      "id": "Code_ParseTG",
+      "name": "ParseTelegramResponse",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2000, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.deliveryOk }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "If_Delivery",
+      "name": "IfDeliveryOk",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2220, 200]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE handoffs\nSET status = 'sent', delivered_at = NOW(),\n    payload_json = jsonb_set(COALESCE(payload_json, '{}'::jsonb), '{telegramMessageId}', to_jsonb('{{ $json.providerMessageId }}'::text), true)\nWHERE idempotency_key = '{{ $json.idempotencyKeyEsc }}';"
+      },
+      "id": "PG_Sent",
+      "name": "MarkHandoffSent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2460, 120],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE handoffs\nSET status = 'failed', error = '{{ $json.deliveryErrorEsc }}'\nWHERE idempotency_key = '{{ $json.idempotencyKeyEsc }}';"
+      },
+      "id": "PG_Fail",
+      "name": "MarkHandoffFailed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2460, 280],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "ScheduleEveryMinute": {
+      "main": [
+        [
+          {
+            "node": "LoadReadyDigest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoadReadyDigest": {
+      "main": [
+        [
+          {
+            "node": "ResolveHumanTarget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ResolveHumanTarget": {
+      "main": [
+        [
+          {
+            "node": "RenderHumanMessage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RenderHumanMessage": {
+      "main": [
+        [
+          {
+            "node": "IfNotSkipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IfNotSkipped": {
+      "main": [
+        [
+          {
+            "node": "CreatePendingHandoff",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "CreatePendingHandoff": {
+      "main": [
+        [
+          {
+            "node": "PrepareTelegramSend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PrepareTelegramSend": {
+      "main": [
+        [
+          {
+            "node": "SendHumanMessage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SendHumanMessage": {
+      "main": [
+        [
+          {
+            "node": "ParseTelegramResponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ParseTelegramResponse": {
+      "main": [
+        [
+          {
+            "node": "IfDeliveryOk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IfDeliveryOk": {
+      "main": [
+        [
+          {
+            "node": "MarkHandoffSent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "MarkHandoffFailed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

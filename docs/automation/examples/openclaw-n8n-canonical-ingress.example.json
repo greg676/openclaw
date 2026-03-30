@@ -1,0 +1,10 @@
+{
+  "channel": "telegram",
+  "accountId": "replace-with-bot-or-account-label",
+  "chatId": "-1001234567890",
+  "topicId": "0",
+  "messageId": "12345",
+  "senderId": "67890",
+  "timestamp": "2026-03-30T12:00:00.000Z",
+  "text": "User message text for canonical store ingress"
+}

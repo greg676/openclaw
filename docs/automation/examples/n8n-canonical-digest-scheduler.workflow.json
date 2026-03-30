@@ -1,0 +1,237 @@
+{
+  "name": "openclaw_canonical_digest_sweep",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "replace-after-import",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "id": "replace-after-import",
+  "tags": [
+    {
+      "name": "openclaw"
+    },
+    {
+      "name": "canonical-store"
+    },
+    {
+      "name": "scheduler"
+    }
+  ],
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "Cron_Sweep",
+      "name": "ScheduleEveryMinute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH pending AS (\n  SELECT channel, account_id, chat_id, topic_id,\n         COUNT(*)::int AS cnt,\n         MAX(message_ts) AS max_ts\n  FROM source_messages\n  WHERE chain_id IS NULL\n  GROUP BY channel, account_id, chat_id, topic_id\n  HAVING COUNT(*) >= 3\n)\nSELECT channel, account_id, chat_id, topic_id, cnt, max_ts\nFROM pending\nWHERE max_ts <= NOW() - INTERVAL '5 minutes';"
+      },
+      "id": "PG_Candidates",
+      "name": "WindowGateCandidates",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [460, 300],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(\n  json_agg(row_to_json(t) ORDER BY t.message_ts ASC),\n  '[]'::json\n) AS msgs,\n  '{{ $json.channel }}'::text AS channel,\n  '{{ $json.account_id }}'::text AS account_id,\n  '{{ $json.chat_id }}'::text AS chat_id,\n  '{{ $json.topic_id }}'::text AS topic_id,\n  MIN(t.message_ts) AS window_start_ts,\n  MAX(t.message_ts) AS window_end_ts\nFROM (\n  SELECT source_key, message_id, sender_id, message_ts, text_snapshot, channel, account_id, chat_id, topic_id\n  FROM source_messages\n  WHERE chain_id IS NULL\n    AND channel = '{{ $json.channel }}'\n    AND account_id = '{{ $json.account_id }}'\n    AND chat_id = '{{ $json.chat_id }}'\n    AND topic_id = '{{ $json.topic_id }}'\n  ORDER BY message_ts ASC\n  LIMIT 20\n) t;"
+      },
+      "id": "PG_Window",
+      "name": "LoadWindowMessages",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [720, 300],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const row = items[0].json;\nconst msgs = Array.isArray(row.msgs) ? row.msgs : JSON.parse(row.msgs || \"[]\");\nif (!msgs.length) return [];\nfunction fmtMin(iso) {\n  const d = new Date(iso);\n  const p = (n) => String(n).padStart(2, \"0\");\n  return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}`;\n}\nconst start = row.window_start_ts || msgs[0].message_ts;\nconst end = row.window_end_ts || msgs[msgs.length - 1].message_ts;\nconst chainId = `tg:${row.chat_id}:${row.topic_id}:${fmtMin(start)}:${fmtMin(end)}`;\nconst lines = msgs.map((m) => `[${m.sender_id || \"?\"}]: ${String(m.text_snapshot || \"\").slice(0, 400)}`);\nconst summary = lines.join(\"\\n\").slice(0, 4000);\nconst refs = msgs.slice(0, 8).map((m) => ({ sourceKey: m.source_key, messageId: String(m.message_id || \"\") }));\nconst digest = { summary, decisions: [], openQuestions: [], nextRole: \"human\", refs };\nconst digestId = crypto.randomUUID();\nconst sourceKeys = msgs.map((m) => m.source_key);\nfunction esc(s) { return String(s).replace(/'/g, \"''\"); }\nconst sourceKeysSql = sourceKeys.map((k) => \"'\" + esc(k) + \"'\").join(\",\");\nreturn [{\n  json: {\n    chainId, digestId,\n    channel: row.channel, accountId: row.account_id, chatId: row.chat_id, topicId: row.topic_id,\n    windowStartTs: start, windowEndTs: end,\n    digest, summary: digest.summary,\n    decisionsJson: JSON.stringify(digest.decisions),\n    openQuestionsJson: JSON.stringify(digest.openQuestions),\n    refsJson: JSON.stringify(digest.refs),\n    nextRole: digest.nextRole, status: \"ready\",\n    sourceKeys, sourceKeysSql, chainIdEsc: esc(chainId),\n  },\n}];"
+      },
+      "id": "Code_BuildDigest",
+      "name": "BuildDigest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [980, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const j = items[0].json;\nfunction esc(s) { return String(s).replace(/'/g, \"''\"); }\nreturn [{\n  json: {\n    ...j,\n    summaryEsc: esc(j.summary),\n    decisionsJsonEsc: esc(j.decisionsJson),\n    openQuestionsJsonEsc: esc(j.openQuestionsJson),\n    refsJsonEsc: esc(j.refsJson),\n  },\n}];"
+      },
+      "id": "Code_DigestEscape",
+      "name": "DigestSqlEscape",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1220, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO digests (\n  digest_id, chain_id, channel, account_id, chat_id, topic_id,\n  window_start_ts, window_end_ts, summary, decisions_json, open_questions_json, refs_json, next_role, status\n) VALUES (\n  '{{ $json.digestId }}'::uuid,\n  '{{ $json.chainIdEsc }}',\n  '{{ $json.channel }}',\n  '{{ $json.accountId }}',\n  '{{ $json.chatId }}',\n  '{{ $json.topicId }}',\n  '{{ $json.windowStartTs }}'::timestamptz,\n  '{{ $json.windowEndTs }}'::timestamptz,\n  '{{ $json.summaryEsc }}',\n  '{{ $json.decisionsJsonEsc }}'::jsonb,\n  '{{ $json.openQuestionsJsonEsc }}'::jsonb,\n  '{{ $json.refsJsonEsc }}'::jsonb,\n  '{{ $json.nextRole }}',\n  '{{ $json.status }}'\n)\nON CONFLICT (chain_id) DO NOTHING\nRETURNING digest_id, chain_id;",
+        "options": {
+          "alwaysOutputData": true
+        }
+      },
+      "id": "PG_InsertDigest",
+      "name": "InsertDigest",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1480, 300],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const ins = items[0].json;\nif (!ins.digest_id) return [];\nconst prev = $items(\"DigestSqlEscape\", 0, 0).json;\nreturn [{ json: { ...prev, insertedDigestId: ins.digest_id } }];"
+      },
+      "id": "Code_IfInserted",
+      "name": "ContinueIfDigestInserted",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1740, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE source_messages\nSET chain_id = '{{ $json.chainIdEsc }}'\nWHERE source_key IN ({{ $json.sourceKeysSql }});"
+      },
+      "id": "PG_UpdateChain",
+      "name": "BackfillChainOnMessages",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2000, 300],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## BuildDigest stub\\nReplace with an LLM node that returns the fixed JSON contract (summary, decisions, openQuestions, nextRole, refs). Stub is for dry-runs only.",
+        "height": 180,
+        "width": 340
+      },
+      "id": "Note_LLM",
+      "name": "StickyNote_LLM",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [900, 80]
+    }
+  ],
+  "connections": {
+    "ScheduleEveryMinute": {
+      "main": [
+        [
+          {
+            "node": "WindowGateCandidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WindowGateCandidates": {
+      "main": [
+        [
+          {
+            "node": "LoadWindowMessages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoadWindowMessages": {
+      "main": [
+        [
+          {
+            "node": "BuildDigest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BuildDigest": {
+      "main": [
+        [
+          {
+            "node": "DigestSqlEscape",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DigestSqlEscape": {
+      "main": [
+        [
+          {
+            "node": "InsertDigest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "InsertDigest": {
+      "main": [
+        [
+          {
+            "node": "ContinueIfDigestInserted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ContinueIfDigestInserted": {
+      "main": [
+        [
+          {
+            "node": "BackfillChainOnMessages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
