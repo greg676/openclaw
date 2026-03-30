@@ -1,13 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
-import { readJsonBodyOrError, sendJson, sendMethodNotAllowed } from "./http-common.js";
-import {
-  authorizeGatewayHttpRequestOrReply,
-  type AuthorizedGatewayHttpRequest,
-  resolveTrustedHttpOperatorScopes,
-} from "./http-utils.js";
-import { authorizeOperatorScopesForMethod } from "./method-scopes.js";
+import { authorizeGatewayBearerRequestOrReply } from "./http-auth-helpers.js";
+import { readJsonBodyOrError, sendMethodNotAllowed } from "./http-common.js";
 
 export async function handleGatewayPostJsonEndpoint(
   req: IncomingMessage,
@@ -19,9 +14,8 @@ export async function handleGatewayPostJsonEndpoint(
     trustedProxies?: string[];
     allowRealIpFallback?: boolean;
     rateLimiter?: AuthRateLimiter;
-    requiredOperatorMethod?: "chat.send" | (string & Record<never, never>);
   },
-): Promise<false | { body: unknown; requestAuth: AuthorizedGatewayHttpRequest } | undefined> {
+): Promise<false | { body: unknown } | undefined> {
   const url = new URL(req.url ?? "/", `http://${req.headers.host || "localhost"}`);
   if (url.pathname !== opts.pathname) {
     return false;
@@ -32,7 +26,7 @@ export async function handleGatewayPostJsonEndpoint(
     return undefined;
   }
 
-  const requestAuth = await authorizeGatewayHttpRequestOrReply({
+  const authorized = await authorizeGatewayBearerRequestOrReply({
     req,
     res,
     auth: opts.auth,
@@ -40,32 +34,16 @@ export async function handleGatewayPostJsonEndpoint(
     allowRealIpFallback: opts.allowRealIpFallback,
     rateLimiter: opts.rateLimiter,
   });
-  if (!requestAuth) {
+  if (!authorized) {
     return undefined;
   }
 
-  if (opts.requiredOperatorMethod) {
-    const requestedScopes = resolveTrustedHttpOperatorScopes(req, requestAuth);
-    const scopeAuth = authorizeOperatorScopesForMethod(
-      opts.requiredOperatorMethod,
-      requestedScopes,
-    );
-    if (!scopeAuth.allowed) {
-      sendJson(res, 403, {
-        ok: false,
-        error: {
-          type: "forbidden",
-          message: `missing scope: ${scopeAuth.missingScope}`,
-        },
-      });
-      return undefined;
-    }
-  }
-
+  // HTTP bearer auth is a full-access operator boundary. Do not treat
+  // client-declared scope headers as an authorization source on this surface.
   const body = await readJsonBodyOrError(req, res, opts.maxBodyBytes);
   if (body === undefined) {
     return undefined;
   }
 
-  return { body, requestAuth };
+  return { body };
 }

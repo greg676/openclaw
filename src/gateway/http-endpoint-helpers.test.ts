@@ -1,35 +1,29 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 
-vi.mock("./http-utils.js", () => {
+vi.mock("./http-auth-helpers.js", () => {
   return {
-    authorizeGatewayHttpRequestOrReply: vi.fn(),
-    resolveTrustedHttpOperatorScopes: vi.fn(),
+    authorizeGatewayBearerRequestOrReply: vi.fn(),
   };
 });
 
 vi.mock("./http-common.js", () => {
   return {
     readJsonBodyOrError: vi.fn(),
-    sendJson: vi.fn(),
     sendMethodNotAllowed: vi.fn(),
   };
 });
 
-vi.mock("./method-scopes.js", () => {
-  return {
-    authorizeOperatorScopesForMethod: vi.fn(),
-  };
-});
-
-const { readJsonBodyOrError, sendJson, sendMethodNotAllowed } = await import("./http-common.js");
-const { authorizeGatewayHttpRequestOrReply, resolveTrustedHttpOperatorScopes } =
-  await import("./http-utils.js");
-const { authorizeOperatorScopesForMethod } = await import("./method-scopes.js");
+const { authorizeGatewayBearerRequestOrReply } = await import("./http-auth-helpers.js");
+const { readJsonBodyOrError, sendMethodNotAllowed } = await import("./http-common.js");
 
 describe("handleGatewayPostJsonEndpoint", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("returns false when path does not match", async () => {
     const result = await handleGatewayPostJsonEndpoint(
       {
@@ -60,7 +54,7 @@ describe("handleGatewayPostJsonEndpoint", () => {
   });
 
   it("returns undefined when auth fails", async () => {
-    vi.mocked(authorizeGatewayHttpRequestOrReply).mockResolvedValue(null);
+    vi.mocked(authorizeGatewayBearerRequestOrReply).mockResolvedValue(false);
     const result = await handleGatewayPostJsonEndpoint(
       {
         url: "/v1/ok",
@@ -74,9 +68,7 @@ describe("handleGatewayPostJsonEndpoint", () => {
   });
 
   it("returns body when auth succeeds and JSON parsing succeeds", async () => {
-    vi.mocked(authorizeGatewayHttpRequestOrReply).mockResolvedValue({
-      trustDeclaredOperatorScopes: true,
-    });
+    vi.mocked(authorizeGatewayBearerRequestOrReply).mockResolvedValue(true);
     vi.mocked(readJsonBodyOrError).mockResolvedValue({ hello: "world" });
     const result = await handleGatewayPostJsonEndpoint(
       {
@@ -87,24 +79,12 @@ describe("handleGatewayPostJsonEndpoint", () => {
       {} as unknown as ServerResponse,
       { pathname: "/v1/ok", auth: {} as unknown as ResolvedGatewayAuth, maxBodyBytes: 123 },
     );
-    expect(result).toEqual({
-      body: { hello: "world" },
-      requestAuth: { trustDeclaredOperatorScopes: true },
-    });
+    expect(result).toEqual({ body: { hello: "world" } });
   });
 
-  it("returns undefined and replies when required operator scope is missing", async () => {
-    vi.mocked(authorizeGatewayHttpRequestOrReply).mockResolvedValue({
-      trustDeclaredOperatorScopes: false,
-    });
-    vi.mocked(resolveTrustedHttpOperatorScopes).mockReturnValue(["operator.approvals"]);
-    vi.mocked(authorizeOperatorScopesForMethod).mockReturnValue({
-      allowed: false,
-      missingScope: "operator.write",
-    });
-    const mockedSendJson = vi.mocked(sendJson);
-    mockedSendJson.mockClear();
-    vi.mocked(readJsonBodyOrError).mockClear();
+  it("continues once auth succeeds", async () => {
+    vi.mocked(authorizeGatewayBearerRequestOrReply).mockResolvedValue(true);
+    vi.mocked(readJsonBodyOrError).mockResolvedValue({ ok: true });
 
     const result = await handleGatewayPostJsonEndpoint(
       {
@@ -117,25 +97,10 @@ describe("handleGatewayPostJsonEndpoint", () => {
         pathname: "/v1/ok",
         auth: {} as unknown as ResolvedGatewayAuth,
         maxBodyBytes: 123,
-        requiredOperatorMethod: "chat.send",
       },
     );
 
-    expect(result).toBeUndefined();
-    expect(vi.mocked(authorizeOperatorScopesForMethod)).toHaveBeenCalledWith("chat.send", [
-      "operator.approvals",
-    ]);
-    expect(mockedSendJson).toHaveBeenCalledWith(
-      expect.anything(),
-      403,
-      expect.objectContaining({
-        ok: false,
-        error: expect.objectContaining({
-          type: "forbidden",
-          message: "missing scope: operator.write",
-        }),
-      }),
-    );
-    expect(vi.mocked(readJsonBodyOrError)).not.toHaveBeenCalled();
+    expect(result).toEqual({ body: { ok: true } });
+    expect(vi.mocked(readJsonBodyOrError)).toHaveBeenCalledTimes(1);
   });
 });
