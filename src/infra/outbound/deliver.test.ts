@@ -99,7 +99,7 @@ const whatsappChunkConfig: OpenClawConfig = {
   channels: { whatsapp: { textChunkLimit: 4000 } },
 };
 
-const expectedResolvedTmpRoot = path.resolve(resolvePreferredOpenClawTmpDir());
+const expectedPreferredTmpRoot = resolvePreferredOpenClawTmpDir();
 
 type DeliverOutboundArgs = Parameters<DeliverModule["deliverOutboundPayloads"]>[0];
 type DeliverOutboundPayload = DeliverOutboundArgs["payloads"][number];
@@ -492,7 +492,7 @@ describe("deliverOutboundPayloads", () => {
       "123",
       "hi",
       expect.objectContaining({
-        mediaLocalRoots: expect.arrayContaining([expectedResolvedTmpRoot]),
+        mediaLocalRoots: expect.arrayContaining([expectedPreferredTmpRoot]),
       }),
     );
   });
@@ -512,7 +512,7 @@ describe("deliverOutboundPayloads", () => {
       "+1555",
       "hi",
       expect.objectContaining({
-        mediaLocalRoots: expect.arrayContaining([expectedResolvedTmpRoot]),
+        mediaLocalRoots: expect.arrayContaining([expectedPreferredTmpRoot]),
       }),
     );
   });
@@ -575,7 +575,7 @@ describe("deliverOutboundPayloads", () => {
       "+1555",
       "hi",
       expect.objectContaining({
-        mediaLocalRoots: expect.arrayContaining([expectedResolvedTmpRoot]),
+        mediaLocalRoots: expect.arrayContaining([expectedPreferredTmpRoot]),
       }),
     );
   });
@@ -595,7 +595,7 @@ describe("deliverOutboundPayloads", () => {
       "imessage:+15551234567",
       "hi",
       expect.objectContaining({
-        mediaLocalRoots: expect.arrayContaining([expectedResolvedTmpRoot]),
+        mediaLocalRoots: expect.arrayContaining([expectedPreferredTmpRoot]),
       }),
     );
   });
