@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
 import { InvalidBrowserNavigationUrlError } from "./navigation-guard.js";
 import {
@@ -7,10 +7,27 @@ import {
   setPwToolsCoreCurrentPage,
 } from "./pw-tools-core.test-harness.js";
 
+function clearProxyEnvironment(): void {
+  vi.stubEnv("HTTP_PROXY", "");
+  vi.stubEnv("HTTPS_PROXY", "");
+  vi.stubEnv("ALL_PROXY", "");
+  vi.stubEnv("http_proxy", "");
+  vi.stubEnv("https_proxy", "");
+  vi.stubEnv("all_proxy", "");
+}
+
 installPwToolsCoreTestHooks();
 const mod = await import("./pw-tools-core.snapshot.js");
 
 describe("pw-tools-core.snapshot navigate guard", () => {
+  beforeEach(() => {
+    clearProxyEnvironment();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("blocks unsupported non-network URLs before page lookup", async () => {
     const goto = vi.fn(async () => {});
     setPwToolsCoreCurrentPage({
