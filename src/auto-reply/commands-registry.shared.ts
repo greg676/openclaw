@@ -377,6 +377,14 @@ export function buildBuiltinChatCommands(): ChatCommandDefinition[] {
       ],
     }),
     defineChatCommand({
+      key: "git-sync",
+      nativeName: "git-sync",
+      description:
+        "Sync Git repos under a configured base directory (git pull --ff-only for matching clean worktrees).",
+      textAlias: "/git-sync",
+      category: "tools",
+    }),
+    defineChatCommand({
       key: "unfocus",
       nativeName: "unfocus",
       description: "Remove the current thread (Discord) or topic/conversation (Telegram) binding.",
