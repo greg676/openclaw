@@ -116,9 +116,11 @@ export function formatPace(metersPerSecond: number): string {
 
 /** Convert seconds to a readable duration like "1h 23m 45s". */
 export function formatDuration(seconds: number): string {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = Math.round(seconds % 60);
+  // Round to nearest second first to avoid fractional-second rollover (e.g. 59.7s → 60s).
+  const total = Math.round(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
   if (h > 0) return `${h}h ${m}m ${s}s`;
   if (m > 0) return `${m}m ${s}s`;
   return `${s}s`;
