@@ -116,4 +116,93 @@ describe("createOpenClawCodingTools", () => {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("accepts canonical edits arrays through the wrapped edit tool path", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-canonical-edit-"));
+    try {
+      const filePath = path.join(tmpDir, "canonical-edit.js");
+      await fs.writeFile(filePath, "const value = 'old';\n", "utf8");
+
+      const tools = createOpenClawCodingTools({ workspaceDir: tmpDir });
+      const { editTool } = expectReadWriteEditTools(tools);
+
+      await editTool.execute("tool-canonical-edit", {
+        path: "canonical-edit.js",
+        edits: [{ oldText: "old", newText: "new" }],
+      });
+
+      const edited = await fs.readFile(filePath, "utf8");
+      expect(edited).toBe("const value = 'new';\n");
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects malformed canonical edits[] entries missing newText", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-canonical-edit-invalid-"));
+    try {
+      const filePath = path.join(tmpDir, "canonical-invalid.js");
+      await fs.writeFile(filePath, "const value = 'old';\n", "utf8");
+
+      const tools = createOpenClawCodingTools({ workspaceDir: tmpDir });
+      const { editTool } = expectReadWriteEditTools(tools);
+
+      await expect(
+        editTool.execute("tool-canonical-edit-invalid", {
+          path: "canonical-invalid.js",
+          edits: [{ oldText: "old" }],
+        }),
+      ).rejects.toThrow(/edits|oldText|newText/i);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("accepts legacy old/newText when edits[] is present but empty", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-legacy-edit-empty-edits-"));
+    try {
+      const filePath = path.join(tmpDir, "legacy-empty-edits.js");
+      await fs.writeFile(filePath, "const value = 'old';\n", "utf8");
+
+      const tools = createOpenClawCodingTools({ workspaceDir: tmpDir });
+      const { editTool } = expectReadWriteEditTools(tools);
+
+      const result = await editTool.execute("tool-legacy-edit-empty-edits", {
+        path: "legacy-empty-edits.js",
+        oldText: "const value = 'old';\n",
+        newText: "const value = 'new';\n",
+        edits: [],
+      });
+
+      const textParts = result.content
+        .filter((part): part is Extract<(typeof result.content)[number], { type: "text" }> => part.type === "text")
+        .map((part) => part.text);
+      expect(textParts.join("\n")).toMatch(/Edited|Successfully replaced/i);
+      await expect(fs.readFile(filePath, "utf8")).resolves.toBe("const value = 'new';\n");
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("still rejects malformed legacy single-edit input missing newText", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-legacy-edit-invalid-"));
+    try {
+      const filePath = path.join(tmpDir, "legacy-invalid.js");
+      await fs.writeFile(filePath, "const value = 'old';\n", "utf8");
+
+      const tools = createOpenClawCodingTools({ workspaceDir: tmpDir });
+      const { editTool } = expectReadWriteEditTools(tools);
+
+      await expect(
+        editTool.execute("tool-legacy-edit-invalid", {
+          path: "legacy-invalid.js",
+          oldText: "old",
+        }),
+      ).rejects.toThrow(/newText|oldText/i);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+
 });
