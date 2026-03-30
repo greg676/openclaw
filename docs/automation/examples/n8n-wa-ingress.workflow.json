@@ -36,7 +36,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const item = items[0].json;\nconst text = String(item.text || '').trim();\nconst shouldExecute = /^\\/(code|file)\\b/i.test(text);\nreturn [{\n  json: {\n    ...item,\n    commandText: text,\n    shouldExecute\n  }\n}];"
+        "jsCode": "const item = items[0].json;\nconst text = String(item.text || '').trim();\nconst command = String(item.command || '').trim();\nconst trigger = String(item.trigger || '').trim();\nconst shouldExecute =\n  command === 'git-sync' ||\n  trigger === 'openclaw-git-sync' ||\n  /^\\/(code|file|git-sync|flow)\\b/i.test(text);\nreturn [{\n  json: {\n    ...item,\n    commandText: text,\n    shouldExecute\n  }\n}];"
       },
       "id": "Code_CommandGate",
       "name": "Code Command Gate",

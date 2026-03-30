@@ -14,6 +14,7 @@ import {
   handleToolsCommand,
   handleWhoamiCommand,
 } from "./commands-info.js";
+import { handleGitSyncCommand } from "./commands-git-sync.js";
 import { handleMcpCommand } from "./commands-mcp.js";
 import { handleModelsCommand } from "./commands-models.js";
 import { handlePluginCommand } from "./commands-plugin.js";
@@ -52,6 +53,7 @@ export function loadCommandHandlers(): CommandHandler[] {
     handleApproveCommand,
     handleContextCommand,
     handleExportSessionCommand,
+    handleGitSyncCommand,
     handleWhoamiCommand,
     handleSubagentsCommand,
     handleAcpCommand,

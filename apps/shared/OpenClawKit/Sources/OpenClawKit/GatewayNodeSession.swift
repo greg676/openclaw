@@ -130,7 +130,7 @@ public actor GatewayNodeSession {
                 let result = await onInvoke(request)
                 latch.resume(result)
             }
-            timeoutTask = Task.detached {
+            timeoutTask = Task.detached { [latch, request] in
                 do {
                     try await Task.sleep(nanoseconds: UInt64(timeout) * 1_000_000)
                 } catch {
@@ -138,7 +138,8 @@ public actor GatewayNodeSession {
                     return
                 }
                 guard !Task.isCancelled else { return }
-                timeoutLogger.info("node invoke timeout fired id=\(request.id, privacy: .public)")
+                let log = Logger(subsystem: "ai.openclaw", category: "node.gateway")
+                log.info("node invoke timeout fired id=\(request.id, privacy: .public)")
                 latch.resume(BridgeInvokeResponse(
                     id: request.id,
                     ok: false,
