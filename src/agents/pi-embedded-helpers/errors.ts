@@ -8,6 +8,7 @@ import {
   parseApiErrorInfo,
   parseApiErrorPayload,
 } from "../../shared/assistant-error-format.js";
+import { stripAssistantInternalScaffolding } from "../../shared/text/assistant-visible-text.js";
 export {
   extractLeadingHttpStatus,
   formatRawAssistantErrorForUi,
@@ -760,7 +761,9 @@ export function sanitizeUserFacingText(text: string, opts?: { errorContext?: boo
     return text;
   }
   const errorContext = opts?.errorContext ?? false;
-  const stripped = stripFinalTagsFromText(text);
+  const stripped = stripAssistantInternalScaffolding(stripFinalTagsFromText(text), {
+    trimStart: false,
+  });
   const trimmed = stripped.trim();
   if (!trimmed) {
     return "";
