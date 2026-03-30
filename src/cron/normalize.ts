@@ -101,6 +101,7 @@ function coercePayload(payload: UnknownRecord) {
       typeof next.model === "string" ||
       typeof next.thinking === "string" ||
       typeof next.timeoutSeconds === "number" ||
+      typeof next.lightContext === "boolean" ||
       typeof next.allowUnsafeExternalContent === "boolean";
     if (hasMessage) {
       next.kind = "agentTurn";
@@ -154,12 +155,80 @@ function coercePayload(payload: UnknownRecord) {
       delete next.timeoutSeconds;
     }
   }
+  if ("lightContext" in next && typeof next.lightContext !== "boolean") {
+    delete next.lightContext;
+  }
   if (
     "allowUnsafeExternalContent" in next &&
     typeof next.allowUnsafeExternalContent !== "boolean"
   ) {
     delete next.allowUnsafeExternalContent;
   }
+  if ("fallbacks" in next) {
+    if (Array.isArray(next.fallbacks)) {
+      next.fallbacks = next.fallbacks
+        .filter((entry): entry is string => typeof entry === "string")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0);
+    } else {
+      delete next.fallbacks;
+    }
+  }
+  return next;
+}
+
+function coerceFailureAlert(input: unknown): UnknownRecord | false | undefined {
+  if (input === false) {
+    return false;
+  }
+  if (!isRecord(input)) {
+    return undefined;
+  }
+  const next: UnknownRecord = { ...input };
+
+  if ("after" in next) {
+    if (typeof next.after === "number" && Number.isFinite(next.after)) {
+      next.after = Math.floor(next.after);
+    } else {
+      delete next.after;
+    }
+  }
+  if ("channel" in next) {
+    if (typeof next.channel === "string") {
+      const channel = next.channel.trim().toLowerCase();
+      next.channel = channel || undefined;
+    } else {
+      delete next.channel;
+    }
+  }
+  if ("to" in next) {
+    if (typeof next.to === "string") {
+      const to = next.to.trim();
+      next.to = to || undefined;
+    } else {
+      delete next.to;
+    }
+  }
+  if ("cooldownMs" in next) {
+    if (typeof next.cooldownMs === "number" && Number.isFinite(next.cooldownMs)) {
+      next.cooldownMs = Math.floor(next.cooldownMs);
+    } else {
+      delete next.cooldownMs;
+    }
+  }
+  if ("mode" in next) {
+    const mode = typeof next.mode === "string" ? next.mode.trim() : "";
+    next.mode = mode === "announce" || mode === "webhook" ? mode : undefined;
+  }
+  if ("accountId" in next) {
+    if (typeof next.accountId === "string") {
+      const accountId = next.accountId.trim();
+      next.accountId = accountId || undefined;
+    } else {
+      delete next.accountId;
+    }
+  }
+
   return next;
 }
 
@@ -268,6 +337,15 @@ function copyTopLevelAgentTurnFields(next: UnknownRecord, payload: UnknownRecord
   ) {
     payload.allowUnsafeExternalContent = next.allowUnsafeExternalContent;
   }
+  if (typeof payload.lightContext !== "boolean" && typeof next.lightContext === "boolean") {
+    payload.lightContext = next.lightContext;
+  }
+  if (!Array.isArray(payload.fallbacks) && Array.isArray(next.fallbacks)) {
+    payload.fallbacks = next.fallbacks
+      .filter((entry): entry is string => typeof entry === "string")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+  }
 }
 
 function copyTopLevelLegacyDeliveryFields(next: UnknownRecord, payload: UnknownRecord) {
@@ -303,7 +381,9 @@ function stripLegacyTopLevelFields(next: UnknownRecord) {
   delete next.model;
   delete next.thinking;
   delete next.timeoutSeconds;
+  delete next.lightContext;
   delete next.allowUnsafeExternalContent;
+  delete next.fallbacks;
   delete next.message;
   delete next.text;
   delete next.deliver;
@@ -404,6 +484,15 @@ export function normalizeCronJobInput(
 
   if (isRecord(base.delivery)) {
     next.delivery = coerceDelivery(base.delivery);
+  }
+
+  if ("failureAlert" in base) {
+    const failureAlert = coerceFailureAlert(base.failureAlert);
+    if (failureAlert === false || failureAlert !== undefined) {
+      next.failureAlert = failureAlert;
+    } else {
+      delete next.failureAlert;
+    }
   }
 
   if ("isolation" in next) {

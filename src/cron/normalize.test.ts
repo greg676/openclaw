@@ -377,6 +377,44 @@ describe("normalizeCronJobCreate", () => {
     expect(payload.allowUnsafeExternalContent).toBe(true);
   });
 
+  it("maps top-level lightContext and fallbacks into payload for legacy add params", () => {
+    const normalized = normalizeCronJobCreate({
+      name: "legacy root extras",
+      schedule: { kind: "every", everyMs: 60_000 },
+      payload: { kind: "agentTurn", message: "hello" },
+      lightContext: true,
+      fallbacks: [" openrouter/gpt-4.1-mini ", "anthropic/claude-haiku-3-5"],
+    }) as unknown as Record<string, unknown>;
+
+    const payload = normalized.payload as Record<string, unknown>;
+    expect(payload.lightContext).toBe(true);
+    expect(payload.fallbacks).toEqual(["openrouter/gpt-4.1-mini", "anthropic/claude-haiku-3-5"]);
+  });
+
+  it("preserves failureAlert=false and drops invalid true values", () => {
+    const disabled = normalizeCronJobCreate({
+      name: "disabled alerts",
+      enabled: true,
+      schedule: { kind: "cron", expr: "* * * * *" },
+      sessionTarget: "isolated",
+      wakeMode: "now",
+      failureAlert: false,
+      payload: { kind: "agentTurn", message: "hi" },
+    }) as unknown as Record<string, unknown>;
+    expect(disabled.failureAlert).toBe(false);
+
+    const invalid = normalizeCronJobCreate({
+      name: "invalid alerts",
+      enabled: true,
+      schedule: { kind: "cron", expr: "* * * * *" },
+      sessionTarget: "isolated",
+      wakeMode: "now",
+      failureAlert: true,
+      payload: { kind: "agentTurn", message: "hi" },
+    }) as unknown as Record<string, unknown>;
+    expect("failureAlert" in invalid).toBe(false);
+  });
+
   it("preserves timeoutSeconds=0 for no-timeout agentTurn payloads", () => {
     const normalized = normalizeCronJobCreate({
       name: "legacy no-timeout",
@@ -463,6 +501,18 @@ describe("normalizeCronJobPatch", () => {
     const payload = normalized.payload as Record<string, unknown>;
     expect(payload.kind).toBe("agentTurn");
     expect(payload.model).toBe("anthropic/claude-sonnet-4-5");
+  });
+
+  it("infers agentTurn kind for lightContext-only payload patches", () => {
+    const normalized = normalizeCronJobPatch({
+      payload: {
+        lightContext: true,
+      },
+    }) as unknown as Record<string, unknown>;
+
+    const payload = normalized.payload as Record<string, unknown>;
+    expect(payload.kind).toBe("agentTurn");
+    expect(payload.lightContext).toBe(true);
   });
 
   it("does not infer agentTurn kind for delivery-only legacy hints", () => {
