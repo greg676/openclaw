@@ -6,7 +6,7 @@ import {
 } from "./tool-call-id.js";
 
 const TOOL_CALL_NAME_MAX_CHARS = 64;
-const TOOL_CALL_NAME_RE = /^[A-Za-z0-9_-]+$/;
+const TOOL_CALL_NAME_RE = /^[A-Za-z0-9_:.-]+$/;
 
 type RawToolCallBlock = {
   type?: unknown;
@@ -199,8 +199,10 @@ export type ToolCallInputRepairOptions = {
   allowedToolNames?: Iterable<string>;
 };
 
+export type ErroredAssistantResultPolicy = "preserve" | "drop";
+
 export type ToolUseResultPairingOptions = {
-  preserveErroredAssistantResults?: boolean;
+  erroredAssistantResultPolicy?: ErroredAssistantResultPolicy;
 };
 
 export function stripToolResultDetails(messages: AgentMessage[]): AgentMessage[] {
@@ -350,6 +352,10 @@ export type ToolUseRepairReport = {
   moved: boolean;
 };
 
+function shouldDropErroredAssistantResults(options?: ToolUseResultPairingOptions): boolean {
+  return options?.erroredAssistantResultPolicy === "drop";
+}
+
 export function repairToolUseResultPairing(
   messages: AgentMessage[],
   options?: ToolUseResultPairingOptions,
@@ -484,7 +490,7 @@ export function repairToolUseResultPairing(
     const stopReason = (assistant as { stopReason?: string }).stopReason;
     if (stopReason === "error" || stopReason === "aborted") {
       out.push(msg);
-      if (options?.preserveErroredAssistantResults) {
+      if (!shouldDropErroredAssistantResults(options)) {
         for (const toolCall of toolCalls) {
           const result = spanResultsById.get(toolCall.id);
           if (!result) {
@@ -492,6 +498,8 @@ export function repairToolUseResultPairing(
           }
           pushToolResult(result);
         }
+      } else if (spanResultsById.size > 0) {
+        changed = true;
       }
       for (const rem of remainder) {
         out.push(rem);
