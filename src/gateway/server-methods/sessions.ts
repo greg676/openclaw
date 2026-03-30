@@ -1035,6 +1035,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
               reason,
               commandSource: "gateway:sessions.reset:deferred",
             });
+            emitSessionsChanged(context, { sessionKey: canonicalKey, reason });
           }
         });
         respond(
@@ -1056,6 +1057,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
       respond(true, { ok: true, key: result.key, entry: result.entry }, undefined);
+      emitSessionsChanged(context, { sessionKey: result.key, reason });
       return;
     }
 
@@ -1280,7 +1282,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       compacted: true,
     });
   },
-  "sessions.compactSemantic": async ({ params, respond }) => {
+  "sessions.compactSemantic": async ({ params, respond, context }) => {
     if (
       !assertValidParams(
         params,
@@ -1367,7 +1369,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           return instructions;
         });
         if (cleared !== null) {
-          await executeCompaction(cleared ?? undefined);
+          const result = await executeCompaction(cleared ?? undefined);
+          if (result.compacted) {
+            emitSessionsChanged(context, {
+              sessionKey: canonicalKey,
+              reason: "compactSemantic:deferred",
+              compacted: true,
+            });
+          }
         }
       });
       respond(
@@ -1416,5 +1425,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       },
       undefined,
     );
+    if (result.compacted) {
+      emitSessionsChanged(context, {
+        sessionKey: canonicalKey,
+        reason: "compactSemantic",
+        compacted: true,
+      });
+    }
   },
 };
