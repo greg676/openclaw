@@ -70,7 +70,10 @@ export type ModelAliasIndex = {
 };
 
 function normalizeAliasKey(value: string): string {
-  return value.trim().toLowerCase();
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-");
 }
 
 export function modelKey(provider: string, model: string) {
@@ -667,7 +670,37 @@ export function resolveAllowedModelRef(params: {
     defaultModel: params.defaultModel,
   });
   if (!status.allowed) {
-    return { error: `model not allowed: ${status.key}` };
+    // When the input had no provider prefix and was not resolved via alias,
+    // try inferring the provider from the configured model allowlist.
+    if (!resolved.alias && !trimmed.includes("/")) {
+      const inferred = inferUniqueProviderFromConfiguredModels({
+        cfg: params.cfg,
+        model: resolved.ref.model,
+      });
+      if (inferred && inferred !== resolved.ref.provider) {
+        const inferredRef = parseModelRef(`${inferred}/${resolved.ref.model}`, inferred);
+        if (inferredRef) {
+          const inferredStatus = getModelRefStatus({
+            cfg: params.cfg,
+            catalog: params.catalog,
+            ref: inferredRef,
+            defaultProvider: params.defaultProvider,
+            defaultModel: params.defaultModel,
+          });
+          if (inferredStatus.allowed) {
+            getLog().info(
+              `Inferred provider "${sanitizeForLog(inferred)}" for model "${sanitizeForLog(resolved.ref.model)}" from configured allowlist`,
+            );
+            return { ref: inferredRef, key: inferredStatus.key };
+          }
+        }
+      }
+    }
+
+    // Build a hint listing available aliases when present.
+    const aliases = [...aliasIndex.byAlias.values()].map((v) => v.alias);
+    const hint = aliases.length > 0 ? ` (available aliases: ${aliases.join(", ")})` : "";
+    return { error: `model not allowed: ${status.key}${hint}` };
   }
 
   return { ref: resolved.ref, key: status.key };

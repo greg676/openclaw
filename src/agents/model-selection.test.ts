@@ -377,6 +377,34 @@ describe("model-selection", () => {
       expect(index.byAlias.get("smart")?.ref).toEqual({ provider: "openai", model: "gpt-4o" });
       expect(index.byKey.get(modelKey("anthropic", "claude-3-5-sonnet"))).toEqual(["fast"]);
     });
+
+    it("stores alias keys in normalized form (spaces and underscores become hyphens)", () => {
+      const cfg: Partial<OpenClawConfig> = {
+        agents: {
+          defaults: {
+            models: {
+              "openai-codex/gpt-5.4": { alias: "gpt-5.4" },
+            },
+          },
+        },
+      };
+
+      const index = buildModelAliasIndex({
+        cfg: cfg as OpenClawConfig,
+        defaultProvider: "anthropic",
+      });
+
+      // Normalized key is stored and retrievable
+      expect(index.byAlias.has("gpt-5.4")).toBe(true);
+      expect(index.byAlias.get("gpt-5.4")?.ref).toEqual({
+        provider: "openai-codex",
+        model: "gpt-5.4",
+      });
+      // Raw space/underscore variants do not directly hit the map
+      // (callers must normalizeAliasKey before lookup)
+      expect(index.byAlias.has("gpt 5.4")).toBe(false);
+      expect(index.byAlias.has("gpt_5.4")).toBe(false);
+    });
   });
 
   describe("buildAllowedModelSet", () => {
@@ -486,6 +514,124 @@ describe("model-selection", () => {
         ref: { provider: "openai", model: "@cf/openai/gpt-oss-20b" },
       });
     });
+
+    it("resolves cross-provider alias when input matches alias exactly", () => {
+      const cfg = {
+        agents: {
+          defaults: {
+            model: { primary: "anthropic/claude-sonnet-4-6" },
+            models: {
+              "anthropic/claude-sonnet-4-6": {},
+              "openai-codex/gpt-5.4": { alias: "gpt-5.4" },
+            },
+          },
+        },
+      } as OpenClawConfig;
+
+      const result = resolveAllowedModelRef({
+        cfg,
+        catalog: [
+          { provider: "anthropic", id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+          { provider: "openai-codex", id: "gpt-5.4", name: "GPT 5.4" },
+        ],
+        raw: "gpt-5.4",
+        defaultProvider: "anthropic",
+        defaultModel: "claude-sonnet-4-6",
+      });
+
+      expect(result).toEqual({
+        key: "openai-codex/gpt-5.4",
+        ref: { provider: "openai-codex", model: "gpt-5.4" },
+      });
+    });
+
+    it("resolves cross-provider alias when input uses spaces instead of hyphens", () => {
+      const cfg = {
+        agents: {
+          defaults: {
+            model: { primary: "anthropic/claude-sonnet-4-6" },
+            models: {
+              "anthropic/claude-sonnet-4-6": {},
+              "openai-codex/gpt-5.4": { alias: "gpt-5.4" },
+            },
+          },
+        },
+      } as OpenClawConfig;
+
+      const result = resolveAllowedModelRef({
+        cfg,
+        catalog: [
+          { provider: "anthropic", id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+          { provider: "openai-codex", id: "gpt-5.4", name: "GPT 5.4" },
+        ],
+        raw: "gpt 5.4",
+        defaultProvider: "anthropic",
+        defaultModel: "claude-sonnet-4-6",
+      });
+
+      expect(result).toEqual({
+        key: "openai-codex/gpt-5.4",
+        ref: { provider: "openai-codex", model: "gpt-5.4" },
+      });
+    });
+
+    it("infers unique provider from allowlist when alias is not configured", () => {
+      const cfg = {
+        agents: {
+          defaults: {
+            model: { primary: "anthropic/claude-sonnet-4-6" },
+            models: {
+              "anthropic/claude-sonnet-4-6": {},
+              "openai-codex/gpt-5.4": {},
+            },
+          },
+        },
+      } as OpenClawConfig;
+
+      const result = resolveAllowedModelRef({
+        cfg,
+        catalog: [
+          { provider: "anthropic", id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+          { provider: "openai-codex", id: "gpt-5.4", name: "GPT 5.4" },
+        ],
+        raw: "gpt-5.4",
+        defaultProvider: "anthropic",
+        defaultModel: "claude-sonnet-4-6",
+      });
+
+      expect(result).toEqual({
+        key: "openai-codex/gpt-5.4",
+        ref: { provider: "openai-codex", model: "gpt-5.4" },
+      });
+    });
+
+    it("includes available aliases in error message when model is not allowed", () => {
+      const cfg = {
+        agents: {
+          defaults: {
+            model: { primary: "anthropic/claude-sonnet-4-6" },
+            models: {
+              "anthropic/claude-sonnet-4-6": { alias: "sonnet" },
+            },
+          },
+        },
+      } as OpenClawConfig;
+
+      const result = resolveAllowedModelRef({
+        cfg,
+        catalog: [],
+        raw: "nonexistent-model",
+        defaultProvider: "anthropic",
+        defaultModel: "claude-sonnet-4-6",
+      });
+
+      expect(result).toHaveProperty("error");
+      if ("error" in result) {
+        expect(result.error).toContain("model not allowed");
+        expect(result.error).toContain("available aliases");
+        expect(result.error).toContain("sonnet");
+      }
+    });
   });
 
   describe("resolveModelRefFromString", () => {
@@ -585,6 +731,42 @@ describe("model-selection", () => {
         model: "moonshotai/kimi-k2.5",
       });
       expect(resolved?.alias).toBe("kimi");
+    });
+
+    it("matches alias with spaces normalized to hyphens", () => {
+      const index = {
+        byAlias: new Map([
+          ["gpt-5.4", { alias: "gpt-5.4", ref: { provider: "openai-codex", model: "gpt-5.4" } }],
+        ]),
+        byKey: new Map(),
+      };
+
+      const resolved = resolveModelRefFromString({
+        raw: "gpt 5.4",
+        defaultProvider: "anthropic",
+        aliasIndex: index,
+      });
+
+      expect(resolved?.ref).toEqual({ provider: "openai-codex", model: "gpt-5.4" });
+      expect(resolved?.alias).toBe("gpt-5.4");
+    });
+
+    it("matches alias with underscores normalized to hyphens", () => {
+      const index = {
+        byAlias: new Map([
+          ["my-model", { alias: "my-model", ref: { provider: "openai", model: "gpt-4o" } }],
+        ]),
+        byKey: new Map(),
+      };
+
+      const resolved = resolveModelRefFromString({
+        raw: "my_model",
+        defaultProvider: "anthropic",
+        aliasIndex: index,
+      });
+
+      expect(resolved?.ref).toEqual({ provider: "openai", model: "gpt-4o" });
+      expect(resolved?.alias).toBe("my-model");
     });
   });
 
