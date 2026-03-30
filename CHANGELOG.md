@@ -29,6 +29,8 @@ Docs: https://docs.openclaw.ai
 
 ### Fixes
 
+- Replay: `startReplayControlServer` defaults **`enabled`** from **`loadConfig()`** + `research.enabled` (previously `isResearchEnabled()` with no config was always false).
+- Skills hub: `readHubLockfile` **drops** malformed `skills` rows missing required fields (`name`, `source`, `url`, `ref`, `contentHash`, `scan`) instead of passing through partial objects.
 - Image generation/build: write stable runtime alias files into `dist/` and route provider-auth runtime lookups through those aliases so image-generation providers keep resolving auth/runtime modules after rebuilds instead of crashing on missing hashed chunk files.
 - Config/runtime: pin the first successful config load in memory for the running process and refresh that snapshot on successful writes/reloads, so hot paths stop reparsing `openclaw.json` between watcher-driven swaps.
 - Config/legacy cleanup: stop probing obsolete alternate legacy config names and service labels during local config/service detection, while keeping the active `~/.openclaw/openclaw.json` path canonical.

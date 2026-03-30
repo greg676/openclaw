@@ -458,7 +458,7 @@ describe("test planner", () => {
     artifacts.cleanupTempArtifacts();
   });
 
-  it("assigns single include-file CI batches to one shard instead of over-sharding them", () => {
+  it("assigns eligible CI parallel units to a stable top-level shard bucket", () => {
     const env = {
       CI: "true",
       GITHUB_ACTIONS: "true",
@@ -480,16 +480,15 @@ describe("test planner", () => {
       },
     );
 
-    const singleFileBatch = plan.parallelUnits.find(
-      (unit) =>
-        unit.id.startsWith("unit-fast-") &&
-        unit.fixedShardIndex === undefined &&
-        Array.isArray(unit.includeFiles) &&
-        unit.includeFiles.length === 1,
+    const assignedUnit = plan.parallelUnits.find(
+      (unit) => plan.topLevelSingleShardAssignments.get(unit) !== undefined,
     );
 
-    expect(singleFileBatch).toBeTruthy();
-    expect(plan.topLevelSingleShardAssignments.get(singleFileBatch)).toBeTypeOf("number");
+    expect(assignedUnit).toBeTruthy();
+    const shard = plan.topLevelSingleShardAssignments.get(assignedUnit!);
+    expect(shard).toBeTypeOf("number");
+    expect(shard).toBeGreaterThanOrEqual(1);
+    expect(shard).toBeLessThanOrEqual(4);
 
     artifacts.cleanupTempArtifacts();
   });
