@@ -16,6 +16,7 @@ import {
   resolveContextEngine,
 } from "../../context-engine/index.js";
 import { getMachineDisplayName } from "../../infra/machine-name.js";
+import { listConfiguredMessageChannels } from "../../infra/outbound/channel-selection.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
@@ -579,6 +580,9 @@ export async function compactEmbeddedPiSessionDirect(
           accountId: params.agentAccountId,
         })
       : undefined;
+    const configuredChannels = params.config
+      ? await listConfiguredMessageChannels(params.config)
+      : undefined;
 
     const runtimeInfo = {
       host: machineName,
@@ -630,6 +634,8 @@ export async function compactEmbeddedPiSessionDirect(
       reactionGuidance,
       messageToolHints,
       sandboxInfo,
+      configuredChannels,
+      promptTools: params.config?.agents?.defaults?.promptTools,
       tools: effectiveTools,
       modelAliasLines: buildModelAliasLines(params.config),
       userTimezone,
