@@ -11,6 +11,7 @@ Docs: https://docs.openclaw.ai
 
 ### Changes
 
+- Gateway: `sessions.search` accepts optional `kindScope` (`row` | `session` | `auto`) so callers choose whether `kinds` filters by gateway row kinds (`direct`, …) or by the same tool/session taxonomy as `sessions_list`; `auto` keeps the legacy mixed-token heuristic. `sessions_search` passes `kindScope: "session"` when filtering by kinds. Session kind classification (`classifySessionKind`) now lives in `src/gateway/session-tool-kind.ts` (re-exported from `sessions-helpers` for compatibility).
 - LINE/outbound media: add LINE image, video, and audio outbound sends on the LINE-specific delivery path, including explicit preview/tracking handling for videos while keeping generic media sends on the existing image-only route. (#45826) Thanks @masatohoshino.
 - WhatsApp/reactions: agents can now react with emoji on incoming WhatsApp messages, enabling more natural conversational interactions like acknowledging a photo with ❤️ instead of typing a reply. Thanks @mcaxtr.
 - MCP: add remote HTTP/SSE server support for `mcp.servers` URL configs, including auth headers and safer config redaction for MCP credentials. (#50396) Thanks @dhananjai1729.
@@ -29,6 +30,11 @@ Docs: https://docs.openclaw.ai
 
 ### Fixes
 
+- Gateway: `sessions.recall` reads evidence from the **same indexed transcript file** as the FTS hit (optional `transcriptRelPath` on search results) instead of always using the first existing candidate path.
+- Gateway: `sessions.search` session listing uses **`includeGlobal` / `includeUnknown`** so gateway row-kind filters (`global`, `unknown`) can match.
+
+- Replay: `startReplayControlServer` defaults **`enabled`** from **`loadConfig()`** + `research.enabled` (previously `isResearchEnabled()` with no config was always false).
+- Skills hub: `readHubLockfile` **drops** malformed `skills` rows missing required fields (`name`, `source`, `url`, `ref`, `contentHash`, `scan`) instead of passing through partial objects.
 - Image generation/build: write stable runtime alias files into `dist/` and route provider-auth runtime lookups through those aliases so image-generation providers keep resolving auth/runtime modules after rebuilds instead of crashing on missing hashed chunk files.
 - Config/runtime: pin the first successful config load in memory for the running process and refresh that snapshot on successful writes/reloads, so hot paths stop reparsing `openclaw.json` between watcher-driven swaps.
 - Config/legacy cleanup: stop probing obsolete alternate legacy config names and service labels during local config/service detection, while keeping the active `~/.openclaw/openclaw.json` path canonical.
