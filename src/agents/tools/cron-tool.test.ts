@@ -206,6 +206,24 @@ describe("cron tool", () => {
     expect(call?.params?.agentId).toBeNull();
   });
 
+  it("passes through failureAlert=false for add", async () => {
+    const tool = createTestCronTool();
+    await tool.execute("call-disable-alerts-add", {
+      action: "add",
+      job: {
+        name: "reminder",
+        schedule: { at: new Date(123).toISOString() },
+        payload: { kind: "agentTurn", message: "hello" },
+        failureAlert: false,
+      },
+    });
+
+    const params = expectSingleGatewayCallMethod("cron.add") as
+      | { failureAlert?: unknown }
+      | undefined;
+    expect(params?.failureAlert).toBe(false);
+  });
+
   it("recovers flattened add params for failureAlert and payload extras", async () => {
     const tool = createTestCronTool();
     await tool.execute("call-flat-add-extras", {
@@ -582,6 +600,23 @@ describe("cron tool", () => {
     expect(params?.id).toBe("job-2");
     expect(params?.patch?.sessionTarget).toBe("main");
     expect(params?.patch?.failureAlert).toEqual({ after: 3, cooldownMs: 60_000 });
+  });
+
+  it("passes through failureAlert=false for update", async () => {
+    callGatewayMock.mockResolvedValueOnce({ ok: true });
+
+    const tool = createTestCronTool();
+    await tool.execute("call-update-disable-alerts", {
+      action: "update",
+      id: "job-4",
+      patch: { failureAlert: false },
+    });
+
+    const params = expectSingleGatewayCallMethod("cron.update") as
+      | { id?: string; patch?: { failureAlert?: unknown } }
+      | undefined;
+    expect(params?.id).toBe("job-4");
+    expect(params?.patch?.failureAlert).toBe(false);
   });
 
   it("recovers flattened payload patch params for update action", async () => {

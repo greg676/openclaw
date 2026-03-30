@@ -95,6 +95,8 @@ const CronDeliverySchema = Type.Optional(
   ),
 );
 
+// Keep `false` expressible without reintroducing anyOf/oneOf into the raw tool schema.
+// Omitting `failureAlert` means "leave defaults/unchanged"; `false` explicitly disables alerts.
 const CronFailureAlertSchema = Type.Optional(
   Type.Unsafe<Record<string, unknown> | false>({
     type: ["object", "boolean"],
