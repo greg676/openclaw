@@ -450,6 +450,7 @@ export type AgentEventHandlerOptions = {
   clearAgentRunContext: (runId: string) => void;
   toolEventRecipients: ToolEventRecipientRegistry;
   sessionEventSubscribers: SessionEventSubscriberRegistry;
+  sessionMessageSubscribers: SessionMessageSubscriberRegistry;
 };
 
 export function createAgentEventHandler({
@@ -462,7 +463,35 @@ export function createAgentEventHandler({
   clearAgentRunContext,
   toolEventRecipients,
   sessionEventSubscribers,
+  sessionMessageSubscribers,
 }: AgentEventHandlerOptions) {
+  /**
+   * Broadcast a chat event to connections subscribed to the given session.
+   * Falls back to global broadcast when no session-specific subscribers exist,
+   * preserving backward compatibility for operator-level UIs.
+   */
+  const broadcastChatToSession = (
+    event: string,
+    payload: unknown,
+    sessionKey: string | undefined,
+    opts?: { dropIfSlow?: boolean },
+  ) => {
+    if (sessionKey) {
+      const subscribers = sessionMessageSubscribers.get(sessionKey);
+      // Also include operator-level UIs subscribed to all session events
+      const operators = sessionEventSubscribers.getAll();
+      if (subscribers.size > 0 || operators.size > 0) {
+        const targets = new Set(subscribers);
+        for (const id of operators) {
+          targets.add(id);
+        }
+        broadcastToConnIds(event, payload, targets, opts);
+        return;
+      }
+    }
+    broadcast(event, payload, opts);
+  };
+
   const buildSessionEventSnapshot = (sessionKey: string, evt?: AgentEventPayload) => {
     const row = loadGatewaySessionRow(sessionKey);
     const lifecyclePatch = evt
@@ -580,7 +609,7 @@ export function createAgentEventHandler({
         timestamp: now,
       },
     };
-    broadcast("chat", payload, { dropIfSlow: true });
+    broadcastChatToSession("chat", payload, sessionKey, { dropIfSlow: true });
     nodeSendToSession(sessionKey, "chat", payload);
   };
 
@@ -637,7 +666,7 @@ export function createAgentEventHandler({
         timestamp: now,
       },
     };
-    broadcast("chat", flushPayload, { dropIfSlow: true });
+    broadcastChatToSession("chat", flushPayload, sessionKey, { dropIfSlow: true });
     nodeSendToSession(sessionKey, "chat", flushPayload);
     chatRunState.deltaLastBroadcastLen.set(clientRunId, text.length);
     chatRunState.deltaSentAt.set(clientRunId, now);
@@ -677,7 +706,7 @@ export function createAgentEventHandler({
               }
             : undefined,
       };
-      broadcast("chat", payload);
+      broadcastChatToSession("chat", payload, sessionKey);
       nodeSendToSession(sessionKey, "chat", payload);
       return;
     }
@@ -688,7 +717,7 @@ export function createAgentEventHandler({
       state: "error" as const,
       errorMessage: error ? formatForLog(error) : undefined,
     };
-    broadcast("chat", payload);
+    broadcastChatToSession("chat", payload, sessionKey);
     nodeSendToSession(sessionKey, "chat", payload);
   };
 
