@@ -1,0 +1,123 @@
+{
+  "name": "openclaw_tg_canonical_ingress",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "replace-after-import",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "id": "replace-after-import",
+  "tags": [
+    {
+      "name": "openclaw"
+    },
+    {
+      "name": "telegram"
+    },
+    {
+      "name": "canonical-store"
+    }
+  ],
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "openclaw/tg-canonical-ingress",
+        "authentication": "none",
+        "responseMode": "onReceived",
+        "options": {
+          "responseData": "{\"accepted\":true}",
+          "responseCode": {
+            "values": {
+              "responseCode": 202
+            }
+          }
+        }
+      },
+      "id": "Webhook_Ingress",
+      "name": "IngressWebhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const body = items[0].json.body ?? items[0].json;\nconst channel = String(body.channel || \"telegram\").trim();\nconst accountId = String(body.accountId || \"\").trim();\nconst chatId = String(body.chatId || \"\").trim();\nconst topicId = String(body.topicId ?? \"0\").trim() || \"0\";\nconst messageId = String(body.messageId || \"\").trim();\nconst senderId = String(body.senderId || \"\").trim();\nconst text = String(body.text || \"\").trim().replace(/\\s+/g, \" \");\nconst ts = body.timestamp ? new Date(body.timestamp) : new Date();\nif (!accountId || !chatId || !messageId || !text) {\n  throw new Error(\"accountId, chatId, messageId, text required\");\n}\nfunction esc(s) { return String(s).replace(/'/g, \"''\"); }\nconst sourceKey = [channel, accountId, chatId, topicId, messageId].join(\":\");\nreturn [{\n  json: {\n    sourceKey,\n    sourceKeyEsc: esc(sourceKey),\n    channel, channelEsc: esc(channel),\n    accountId, accountIdEsc: esc(accountId),\n    chatId, chatIdEsc: esc(chatId),\n    topicId, topicIdEsc: esc(topicId),\n    messageId, messageIdEsc: esc(messageId),\n    senderId, senderIdEsc: esc(senderId),\n    messageTs: ts.toISOString(),\n    textSnapshot: text,\n    textSnapshotEsc: esc(text),\n  },\n}];"
+      },
+      "id": "Code_Normalize",
+      "name": "NormalizeMessage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO source_messages (\n  source_key, channel, account_id, chat_id, topic_id, message_id, sender_id, message_ts, text_snapshot\n) VALUES (\n  '{{ $json.sourceKeyEsc }}',\n  '{{ $json.channelEsc }}',\n  '{{ $json.accountIdEsc }}',\n  '{{ $json.chatIdEsc }}',\n  '{{ $json.topicIdEsc }}',\n  '{{ $json.messageIdEsc }}',\n  NULLIF('{{ $json.senderIdEsc }}', ''),\n  '{{ $json.messageTs }}'::timestamptz,\n  '{{ $json.textSnapshotEsc }}'\n)\nON CONFLICT (source_key) DO NOTHING\nRETURNING source_key, channel, account_id, chat_id, topic_id, message_ts;",
+        "options": {
+          "alwaysOutputData": true
+        }
+      },
+      "id": "PG_UpsertSource",
+      "name": "UpsertSourceMessage",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [720, 300],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const row = items[0].json;\nconst inserted = row.source_key != null;\nreturn inserted ? [{ json: { ...row, inserted: true } }] : [];"
+      },
+      "id": "Code_ShortCircuitDup",
+      "name": "ShortCircuitIfDuplicate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 300]
+    }
+  ],
+  "connections": {
+    "IngressWebhook": {
+      "main": [
+        [
+          {
+            "node": "NormalizeMessage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NormalizeMessage": {
+      "main": [
+        [
+          {
+            "node": "UpsertSourceMessage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "UpsertSourceMessage": {
+      "main": [
+        [
+          {
+            "node": "ShortCircuitIfDuplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

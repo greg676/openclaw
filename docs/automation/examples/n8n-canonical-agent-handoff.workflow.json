@@ -1,0 +1,369 @@
+{
+  "name": "openclaw_canonical_agent_handoff",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "replace-after-import",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "id": "replace-after-import",
+  "tags": [
+    {
+      "name": "openclaw"
+    },
+    {
+      "name": "canonical-store"
+    },
+    {
+      "name": "hooks"
+    }
+  ],
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "Cron_Agent",
+      "name": "ScheduleEveryMinute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *\nFROM digests d\nWHERE d.status = 'ready'\n  AND d.next_role IS NOT NULL\n  AND d.next_role NOT IN ('none', 'human')\n  AND NOT EXISTS (\n    SELECT 1 FROM handoffs h\n    WHERE h.digest_id = d.digest_id AND h.target_kind = 'agent'\n  )\nORDER BY d.created_at ASC\nLIMIT 20;"
+      },
+      "id": "PG_Load",
+      "name": "LoadReadyDigestForAgent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [460, 300],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const d = items[0].json;\nconst role = String(d.next_role || \"\").toLowerCase();\nconst map = { pm: \"pm\", cto: \"cto\", arch: \"arch\", dev: \"dev\", qa: \"qa\" };\nconst targetAgentId = map[role] || \"\";\nif (!targetAgentId) return [{ json: { ...d, skip: true, skipReason: \"no agent mapping\" } }];\nconst idempotencyKey = d.chain_id + \":agent:\" + targetAgentId;\nfunction esc(s) { return String(s).replace(/'/g, \"''\"); }\nreturn [{ json: { ...d, skip: false, targetKind: \"agent\", targetAgentId, idempotencyKey, idempotencyKeyEsc: esc(idempotencyKey) } }];"
+      },
+      "id": "Code_ResolveAgent",
+      "name": "ResolveAgentTarget",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const d = items[0].json;\nif (d.skip) return [{ json: d }];\nconst decisions = Array.isArray(d.decisions_json) ? d.decisions_json : [];\nconst openQ = Array.isArray(d.open_questions_json) ? d.open_questions_json : [];\nconst refs = Array.isArray(d.refs_json) ? d.refs_json : [];\nfunction bullets(xs, label) {\n  if (!xs.length) return \"\";\n  return label + \"\\n\" + xs.map((x) => \"- \" + x).join(\"\\n\");\n}\nlet msg = `[digest handoff]\\nchainId: ${d.chain_id}\\ntargetRole: ${d.next_role}\\n\\nSummary:\\n${d.summary || \"\"}`;\nmsg += bullets(decisions, \"\\n\\nDecisions:\") + bullets(openQ, \"\\n\\nOpen questions:\");\nconst rlines = refs.map((r) => r.sourceKey || r.source_key || \"\").filter(Boolean);\nmsg += bullets(rlines, \"\\n\\nRefs:\");\nmsg += \"\\n\\nTask:\\nContinue from this digest within your own role. Do not assume access to the full original chat unless you retrieve it explicitly.\";\nreturn [{ json: { ...d, hookMessage: msg } }];"
+      },
+      "id": "Code_Msg",
+      "name": "BuildAgentHookMessage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.skip }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "If_Skip",
+      "name": "IfNotSkipped",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO handoffs (\n  handoff_id, chain_id, digest_id, target_kind, target_id, payload_json, idempotency_key, status\n) VALUES (\n  gen_random_uuid(),\n  '{{ $json.chain_id }}',\n  '{{ $json.digest_id }}'::uuid,\n  'agent',\n  '{{ $json.targetAgentId }}',\n  jsonb_build_object('agentId', '{{ $json.targetAgentId }}'),\n  '{{ $json.idempotencyKeyEsc }}',\n  'pending'\n)\nON CONFLICT (idempotency_key) DO NOTHING\nRETURNING handoff_id;",
+        "options": {
+          "alwaysOutputData": true
+        }
+      },
+      "id": "PG_H",
+      "name": "CreatePendingAgentHandoff",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1340, 200],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const created = items[0].json;\nconst prev = $items(\"BuildAgentHookMessage\", 0, 0).json;\nif (!created.handoff_id) return [];\nreturn [{ json: { ...prev } }];"
+      },
+      "id": "Code_PreHook",
+      "name": "PrepareAgentHook",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.OPENCLAW_HOOKS_AGENT_URL || 'http://host.docker.internal:18789/hooks/agent' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message: $json.hookMessage, name: 'DigestHandoff', agentId: $json.targetAgentId, deliver: false, wakeMode: 'now' }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "HTTP_Hook",
+      "name": "DispatchAgentHook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1780, 200],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_OPENCLAW_HOOK_HEADER",
+          "name": "OpenClaw Hook Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const res = items[0].json;\nconst prev = $items(\"BuildAgentHookMessage\", 0, 0).json;\nconst ok = res.ok === true;\nconst runId = res.runId || res.run_id || \"\";\nreturn [{ json: { ...prev, hookOk: ok, runId, hookResponse: res } }];"
+      },
+      "id": "Code_Parse",
+      "name": "ParseHookResponse",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2000, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.hookOk }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "If_H",
+      "name": "IfHookOk",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2220, 200]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE handoffs\nSET status = 'sent',\n    delivered_at = NOW(),\n    payload_json = COALESCE(payload_json, '{}'::jsonb) || jsonb_build_object('runId', to_jsonb('{{ $json.runId }}'::text))\nWHERE idempotency_key = '{{ $json.idempotencyKeyEsc }}';"
+      },
+      "id": "PG_OK",
+      "name": "MarkAgentHandoffAccepted",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2460, 120],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE handoffs\nSET status = 'failed', error = 'openclaw_hook_not_ok'\nWHERE idempotency_key = '{{ $json.idempotencyKeyEsc }}';"
+      },
+      "id": "PG_Bad",
+      "name": "MarkAgentHandoffFailed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2460, 280],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_POSTGRES_CRED",
+          "name": "Postgres n8n"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "ScheduleEveryMinute": {
+      "main": [
+        [
+          {
+            "node": "LoadReadyDigestForAgent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoadReadyDigestForAgent": {
+      "main": [
+        [
+          {
+            "node": "ResolveAgentTarget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ResolveAgentTarget": {
+      "main": [
+        [
+          {
+            "node": "BuildAgentHookMessage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BuildAgentHookMessage": {
+      "main": [
+        [
+          {
+            "node": "IfNotSkipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IfNotSkipped": {
+      "main": [
+        [
+          {
+            "node": "CreatePendingAgentHandoff",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "CreatePendingAgentHandoff": {
+      "main": [
+        [
+          {
+            "node": "PrepareAgentHook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PrepareAgentHook": {
+      "main": [
+        [
+          {
+            "node": "DispatchAgentHook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DispatchAgentHook": {
+      "main": [
+        [
+          {
+            "node": "ParseHookResponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ParseHookResponse": {
+      "main": [
+        [
+          {
+            "node": "IfHookOk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IfHookOk": {
+      "main": [
+        [
+          {
+            "node": "MarkAgentHandoffAccepted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "MarkAgentHandoffFailed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

@@ -7,6 +7,7 @@ Docs: https://docs.openclaw.ai
 ### Changes
 
 - Gateway/node pending work: add narrow in-memory pending-work queue primitives (`node.pending.enqueue` / `node.pending.drain`) and wake-helper reuse as a foundation for dormant-node work delivery. (#41409) Thanks @mbelinky.
+- Docs/automation: add Postgres canonical store DDL, importable n8n workflows (ingress, digest sweep, human/agent handoff), hook smoke script, and supervisor guide for mesh orchestration.
 
 ### Breaking
 

@@ -62,6 +62,7 @@ Import both templates from:
 - `docs/automation/examples/n8n-cursor-execute.workflow.json`
 
 Then update credentials and environment references.
+For Postgres-backed digest orchestration and OpenClaw `POST /hooks/agent` handoffs, see [/automation/n8n-supervisor-canonical-store](/automation/n8n-supervisor-canonical-store).
 
 ### One-command import via n8n API
 
@@ -121,6 +122,8 @@ Optional fields:
 
 - `/code ...`
 - `/file ...`
+- `/git-sync`
+- `/flow ...`
 
 `wa_ingress` responds immediately with `202` (`{"accepted":true,"message":"Task received"}`), then continues async processing.
 
@@ -134,6 +137,8 @@ WhatsApp users do not need to set headers or any technical auth values. They onl
 - `hello` -> stays in normal chat flow (no coding execution).
 - `/code <task>` -> enters coding pipeline (`wa_ingress -> cursor_execute -> callback`).
 - `/file <task>` -> enters coding pipeline (`wa_ingress -> cursor_execute -> callback`).
+- `/git-sync` -> enters coding pipeline (`wa_ingress -> cursor_execute -> callback`).
+- `/flow <task>` -> enters coding pipeline (`wa_ingress -> cursor_execute -> callback`).
 
 ## Idempotency and tracing rules
 
