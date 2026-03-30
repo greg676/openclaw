@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { SANDBOX_PINNED_MUTATION_OPERATION_MARKER } from "./fs-bridge-mutation-helper.js";
 import {
   createSandbox,
   createSandboxFsBridge,
@@ -22,7 +23,7 @@ describe("sandbox fs bridge shell compatibility", () => {
       if (script.includes('readlink -f -- "$cursor"')) {
         return dockerExecResult("/workspace/b.txt\n");
       }
-      if (script.includes("operation = sys.argv[1]")) {
+      if (script.includes(SANDBOX_PINNED_MUTATION_OPERATION_MARKER)) {
         const error = Object.assign(new Error("sh: 1: python3: not found"), {
           code: 127,
           stdout: Buffer.alloc(0),
@@ -174,7 +175,10 @@ describe("sandbox fs bridge shell compatibility", () => {
       await bridge.rename({ from: "a.txt", to: "nested/b.txt" });
 
       const scripts = getScriptsFromCalls();
-      expect(scripts.filter((script) => script.includes("operation = sys.argv[1]")).length).toBe(3);
+      expect(
+        scripts.filter((script) => script.includes(SANDBOX_PINNED_MUTATION_OPERATION_MARKER))
+          .length,
+      ).toBe(3);
       expect(scripts.some((script) => script.includes('mkdir -p -- "$2"'))).toBe(false);
       expect(scripts.some((script) => script.includes('rm -f -- "$2"'))).toBe(false);
       expect(scripts.some((script) => script.includes('mv -- "$3" "$2/$4"'))).toBe(false);
