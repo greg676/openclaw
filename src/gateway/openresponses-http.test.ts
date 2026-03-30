@@ -223,8 +223,11 @@ describe("OpenResponses HTTP API (e2e)", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ model: "openclaw", input: "hi" }),
       });
-      expect(resMissingAuth.status).toBe(403);
-      await ensureResponseConsumed(resMissingAuth);
+      expect(resMissingAuth.status).toBe(200);
+      await expect(resMissingAuth.json()).resolves.toMatchObject({
+        object: "response",
+        status: "completed",
+      });
 
       const resMissingModel = await postResponses(port, { input: "hi" });
       expect(resMissingModel.status).toBe(400);

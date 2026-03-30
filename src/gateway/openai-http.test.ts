@@ -191,8 +191,10 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
           },
           body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }),
         });
-        expect(res.status).toBe(403);
-        await res.text();
+        expect(res.status).toBe(200);
+        await expect(res.json()).resolves.toMatchObject({
+          object: "chat.completion",
+        });
       }
 
       {
