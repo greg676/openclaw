@@ -206,6 +206,38 @@ describe("cron tool", () => {
     expect(call?.params?.agentId).toBeNull();
   });
 
+  it("recovers flattened add params for failureAlert and payload extras", async () => {
+    const tool = createTestCronTool();
+    await tool.execute("call-flat-add-extras", {
+      action: "add",
+      name: "reminder",
+      schedule: { at: new Date(123).toISOString() },
+      message: "hello",
+      lightContext: true,
+      fallbacks: [" openrouter/gpt-4.1-mini ", "anthropic/claude-haiku-3-5"],
+      failureAlert: { after: 3, cooldownMs: 60_000 },
+    });
+
+    const params = expectSingleGatewayCallMethod("cron.add") as
+      | {
+          payload?: {
+            kind?: string;
+            message?: string;
+            lightContext?: boolean;
+            fallbacks?: string[];
+          };
+          failureAlert?: { after?: number; cooldownMs?: number };
+        }
+      | undefined;
+    expect(params?.payload).toEqual({
+      kind: "agentTurn",
+      message: "hello",
+      lightContext: true,
+      fallbacks: ["openrouter/gpt-4.1-mini", "anthropic/claude-haiku-3-5"],
+    });
+    expect(params?.failureAlert).toEqual({ after: 3, cooldownMs: 60_000 });
+  });
+
   it("stamps cron.add with caller sessionKey when missing", async () => {
     callGatewayMock.mockResolvedValueOnce({ ok: true });
 
@@ -550,5 +582,45 @@ describe("cron tool", () => {
     expect(params?.id).toBe("job-2");
     expect(params?.patch?.sessionTarget).toBe("main");
     expect(params?.patch?.failureAlert).toEqual({ after: 3, cooldownMs: 60_000 });
+  });
+
+  it("recovers flattened payload patch params for update action", async () => {
+    callGatewayMock.mockResolvedValueOnce({ ok: true });
+
+    const tool = createTestCronTool();
+    await tool.execute("call-update-flat-payload", {
+      action: "update",
+      id: "job-3",
+      message: "run report",
+      model: " openrouter/deepseek/deepseek-r1 ",
+      thinking: " high ",
+      timeoutSeconds: 45,
+      lightContext: true,
+    });
+
+    const params = expectSingleGatewayCallMethod("cron.update") as
+      | {
+          id?: string;
+          patch?: {
+            payload?: {
+              kind?: string;
+              message?: string;
+              model?: string;
+              thinking?: string;
+              timeoutSeconds?: number;
+              lightContext?: boolean;
+            };
+          };
+        }
+      | undefined;
+    expect(params?.id).toBe("job-3");
+    expect(params?.patch?.payload).toEqual({
+      kind: "agentTurn",
+      message: "run report",
+      model: "openrouter/deepseek/deepseek-r1",
+      thinking: "high",
+      timeoutSeconds: 45,
+      lightContext: true,
+    });
   });
 });

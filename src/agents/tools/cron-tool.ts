@@ -28,6 +28,15 @@ const REMINDER_CONTEXT_PER_MESSAGE_MAX = 220;
 const REMINDER_CONTEXT_TOTAL_MAX = 700;
 const REMINDER_CONTEXT_MARKER = "\n\nRecent context:\n";
 
+function nullableStringSchema(description: string) {
+  return Type.Optional(
+    Type.Unsafe<string | null>({
+      type: ["string", "null"],
+      description,
+    }),
+  );
+}
+
 const CronScheduleSchema = Type.Optional(
   Type.Object(
     {
@@ -87,8 +96,9 @@ const CronDeliverySchema = Type.Optional(
 );
 
 const CronFailureAlertSchema = Type.Optional(
-  Type.Object(
-    {
+  Type.Unsafe<Record<string, unknown> | false>({
+    type: ["object", "boolean"],
+    properties: {
       after: Type.Optional(Type.Number({ description: "Failures before alerting" })),
       channel: Type.Optional(Type.String({ description: "Alert channel" })),
       to: Type.Optional(Type.String({ description: "Alert target" })),
@@ -96,8 +106,9 @@ const CronFailureAlertSchema = Type.Optional(
       mode: optionalStringEnum(["announce", "webhook"] as const),
       accountId: Type.Optional(Type.String()),
     },
-    { additionalProperties: true },
-  ),
+    additionalProperties: true,
+    description: "Failure alert object, or false to disable alerts for this job",
+  }),
 );
 
 const CronJobObjectSchema = Type.Optional(
@@ -113,11 +124,11 @@ const CronJobObjectSchema = Type.Optional(
       wakeMode: optionalStringEnum(CRON_WAKE_MODES, { description: "When to wake the session" }),
       payload: CronPayloadSchema,
       delivery: CronDeliverySchema,
-      agentId: Type.Optional(Type.String({ description: "Agent id" })),
+      agentId: nullableStringSchema("Agent id, or null to keep it unset"),
       description: Type.Optional(Type.String({ description: "Human-readable description" })),
       enabled: Type.Optional(Type.Boolean()),
       deleteAfterRun: Type.Optional(Type.Boolean({ description: "Delete after first execution" })),
-      sessionKey: Type.Optional(Type.String({ description: "Explicit session key" })),
+      sessionKey: nullableStringSchema("Explicit session key, or null to clear it"),
       failureAlert: CronFailureAlertSchema,
     },
     { additionalProperties: true },
@@ -191,8 +202,8 @@ const CronPatchObjectSchema = Type.Optional(
       description: Type.Optional(Type.String()),
       enabled: Type.Optional(Type.Boolean()),
       deleteAfterRun: Type.Optional(Type.Boolean()),
-      agentId: Type.Optional(Type.String({ description: "Agent id" })),
-      sessionKey: Type.Optional(Type.String({ description: "Explicit session key" })),
+      agentId: nullableStringSchema("Agent id, or null to clear it"),
+      sessionKey: nullableStringSchema("Explicit session key, or null to clear it"),
       failureAlert: CronFailureAlertSchema,
     },
     { additionalProperties: true },
@@ -500,11 +511,14 @@ Use jobId as the canonical identifier; id is accepted for compatibility. Use con
               "deleteAfterRun",
               "agentId",
               "sessionKey",
+              "failureAlert",
               "message",
               "text",
               "model",
               "thinking",
               "timeoutSeconds",
+              "lightContext",
+              "fallbacks",
               "allowUnsafeExternalContent",
             ]);
             const synthetic: Record<string, unknown> = {};
@@ -648,6 +662,12 @@ Use jobId as the canonical identifier; id is accepted for compatibility. Use con
               "sessionTarget",
               "wakeMode",
               "failureAlert",
+              "message",
+              "text",
+              "model",
+              "thinking",
+              "timeoutSeconds",
+              "lightContext",
               "allowUnsafeExternalContent",
             ]);
             const synthetic: Record<string, unknown> = {};

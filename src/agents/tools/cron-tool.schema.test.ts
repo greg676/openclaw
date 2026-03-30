@@ -106,4 +106,23 @@ describe("CronToolSchema", () => {
       ["accountId", "after", "channel", "cooldownMs", "mode", "to"].toSorted(),
     );
   });
+
+  it("job.failureAlert also allows boolean false", () => {
+    const root = (CronToolSchema as Record<string, unknown>).properties as
+      | Record<string, { properties?: Record<string, unknown>; type?: unknown }>
+      | undefined;
+    const jobProps = root?.job?.properties as Record<string, { type?: unknown }> | undefined;
+    const schema = jobProps?.failureAlert;
+    expect(schema?.type).toEqual(["object", "boolean"]);
+  });
+
+  it("job.agentId and job.sessionKey accept null for clear/keep-unset flows", () => {
+    const root = (CronToolSchema as Record<string, unknown>).properties as
+      | Record<string, { properties?: Record<string, unknown> }>
+      | undefined;
+    const jobProps = root?.job?.properties as Record<string, { type?: unknown }> | undefined;
+
+    expect(jobProps?.agentId?.type).toEqual(["string", "null"]);
+    expect(jobProps?.sessionKey?.type).toEqual(["string", "null"]);
+  });
 });
