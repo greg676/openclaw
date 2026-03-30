@@ -330,16 +330,20 @@ describe("createDiscordGatewayPlugin", () => {
       discordConfig: {},
       runtime,
     }) as unknown as { options?: { reconnect?: { baseDelay?: number } } };
+    const cherryAgain = createDiscordGatewayPlugin({
+      accountId: "cherry",
+      discordConfig: {},
+      runtime,
+    }) as unknown as { options?: { reconnect?: { baseDelay?: number } } };
     const buddy = createDiscordGatewayPlugin({
       accountId: "buddy",
       discordConfig: {},
       runtime,
     }) as unknown as { options?: { reconnect?: { baseDelay?: number } } };
 
-    expect(cherry.options?.reconnect?.baseDelay).toBeGreaterThanOrEqual(1000);
-    expect(cherry.options?.reconnect?.baseDelay).toBeLessThanOrEqual(2600);
-    expect(buddy.options?.reconnect?.baseDelay).toBeGreaterThanOrEqual(1000);
-    expect(buddy.options?.reconnect?.baseDelay).toBeLessThanOrEqual(2600);
+    expect(cherry.options?.reconnect?.baseDelay).toBe(4233);
+    expect(cherryAgain.options?.reconnect?.baseDelay).toBe(4233);
+    expect(buddy.options?.reconnect?.baseDelay).toBe(4926);
     expect(cherry.options?.reconnect?.baseDelay).not.toBe(buddy.options?.reconnect?.baseDelay);
   });
 

@@ -2,7 +2,7 @@ import { EnvHttpProxyAgent, ProxyAgent } from "undici";
 import { logWarn } from "../../logger.js";
 import { hasEnvHttpProxyConfigured } from "./proxy-env.js";
 
-function buildProxiedRequest(input: RequestInfo | URL, init?: RequestInit): Request {
+export function buildProxiedRequest(input: RequestInfo | URL, init?: RequestInit): Request {
   return new Request(input, init);
 }
 

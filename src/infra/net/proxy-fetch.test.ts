@@ -77,6 +77,7 @@ describe("makeProxyFetch", () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
+    vi.stubGlobal("fetch", globalFetch);
     ({ getProxyUrlFromFetch, makeProxyFetch, PROXY_FETCH_PROXY_URL, resolveProxyFetchFromEnv } =
       await import("./proxy-fetch.js"));
   });
