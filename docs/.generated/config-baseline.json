@@ -44543,7 +44543,8 @@
         "google-generative-ai",
         "github-copilot",
         "bedrock-converse-stream",
-        "ollama"
+        "ollama",
+        "azure-openai-responses"
       ],
       "deprecated": false,
       "sensitive": false,
@@ -44757,7 +44758,8 @@
         "google-generative-ai",
         "github-copilot",
         "bedrock-converse-stream",
-        "ollama"
+        "ollama",
+        "azure-openai-responses"
       ],
       "deprecated": false,
       "sensitive": false,
